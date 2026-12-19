@@ -1,0 +1,2 @@
+// The executable's icon. Explorer shows the first icon resource.
+1 ICON "icon.ico"

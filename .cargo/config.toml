@@ -1,0 +1,4 @@
+# The Windows executable carries its C runtime, so it starts on a system without the
+# Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

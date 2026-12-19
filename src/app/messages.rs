@@ -1,0 +1,130 @@
+//! Everything that can happen to the application.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::access::AccessMessage;
+use super::commands::CommandMessage;
+use super::links::LinkMessage;
+use super::rename::RenameMessage;
+use super::settings::SettingsMessage;
+use super::file_panel::{GitView, PanelMode};
+use crate::changes::ChangeSet;
+use crate::git::GitStatus;
+use crate::graph::{Graph, Scope};
+use crate::preview::load::Content;
+use crate::sandbox::Isolation;
+use crate::terminal::view::Action;
+use crate::terminal::{TerminalEvent, TerminalId};
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Terminal(TerminalEvent),
+    View(Action),
+    NewTab,
+    SelectTab(TerminalId),
+    /// Shows a terminal of any workspace.
+    FocusTab(TerminalId),
+    CloseTab(TerminalId),
+    /// The terminals a close, a removal or a change of level waited for have ended, or have not.
+    TerminalsEnded { after: super::terminal_events::AfterEnd, ended: Vec<TerminalId>, result: Result<(), String> },
+    SelectWorkspace(u64),
+    /// Dragging workspaces to other slots of the sidebar.
+    Slots(super::slots::SlotMessage),
+    RemoveWorkspace(u64),
+    StartAddWorkspace,
+    /// Closes whatever form or search is open.
+    Escape,
+    PathChanged(String),
+    CompletePath,
+    /// An arrow key in a list: the command library's or the suggested folders.
+    StepSelection(isize),
+    PickSuggestion(String),
+    BrowseFolder,
+    FolderPicked(Result<Option<PathBuf>, String>),
+    SubmitWorkspace,
+    StartAddSsh,
+    SshTargetChanged(String),
+    SubmitSsh,
+    SshKey(Option<PathBuf>),
+    /// The folder typed in the SSH form to look for keys in.
+    SshFolderChanged(String),
+    AddSshFolder,
+    BrowseSshFolder,
+    SshFolderPicked(Result<Option<PathBuf>, String>),
+    RemoveSshFolder(PathBuf),
+    FormIsolation(Isolation),
+    ToggleLevelMenu(u64),
+    OpenEnvDialog,
+    EnvInputChanged(String),
+    AddVariable,
+    RemoveVariable { workspace: u64, name: String },
+    SetIsolation { workspace: u64, level: Isolation },
+    ScaleChanged(f32),
+    ToggleFiles,
+    RefreshFiles,
+    /// The folders of a workspace's tree, read again.
+    TreeScanned { workspace: u64, scanned: crate::preview::tree::Scanned },
+    FileClicked(usize),
+    ToggleSearch,
+    SearchChanged(String),
+    SearchNext,
+    SearchPrevious,
+    SetPanelMode(PanelMode),
+    GitStatusLoaded { workspace: u64, status: Option<GitStatus> },
+    HistoryLoaded { workspace: u64, history: Result<Arc<Graph>, String> },
+    SetGraphScope(Scope),
+    SetGitView(GitView),
+    ChangesLoaded { workspace: u64, changes: Result<ChangeSet, String> },
+    /// A row of the changes list: all changes first, then each file.
+    ChangeClicked(usize),
+    DiffLoaded { workspace: u64, request: u64, diff: Result<Arc<Vec<crate::preview::Line>>, String> },
+    GitPull,
+    GitPush,
+    OpenBranches,
+    BranchesLoaded { workspace: u64, branches: Result<Vec<crate::git::Branch>, String> },
+    SwitchBranch(crate::git::Branch),
+    NewBranchChanged(String),
+    /// Makes the branch named in the branch window and switches to it.
+    CreateBranch,
+    OpenCommitDialog,
+    CommitMessageChanged(String),
+    CommitNameChanged(String),
+    CommitEmailChanged(String),
+    /// The author in the user's git settings, read for the commit window.
+    CommitAuthorLoaded { workspace: u64, name: Option<String>, email: Option<String> },
+    CommitChangesLoaded { workspace: u64, changes: Result<ChangeSet, String> },
+    /// A file of the commit window, by its path: left out, or back in.
+    CommitToggleFile(String),
+    CommitToggleAll,
+    SubmitCommit,
+    OpenKeysDialog,
+    GenerateKey,
+    BrowseKey,
+    KeyPicked(Result<Option<PathBuf>, String>),
+    CopyText(String),
+    Commands(CommandMessage),
+    Settings(SettingsMessage),
+    /// The access window of a workspace's sandbox.
+    Access(AccessMessage),
+    Rename(RenameMessage),
+    /// What the terminals' Claude Codes report now.
+    Usage(crate::usage::Report),
+    /// Time to draw the marks of working terminals again, as they blink.
+    Pulse,
+    Link(LinkMessage),
+    ToggleKeepAwake,
+    Resize(super::resize::ResizeMessage),
+    /// The window's own frame and its closing.
+    Window(super::window_frame::WindowMessage),
+    /// Opens the selected file in the program the system associates with it.
+    OpenExternally,
+    /// Opens the chosen folder of the tree, or the workspace's, in the file manager.
+    OpenFolder,
+    /// Shows or hides the programs to open the folder in; with one, opens it there.
+    ToggleOpenMenu,
+    /// Opens the folder in a program of the user's list, by its place there.
+    OpenFolderIn(usize),
+    LargeSearchDone { workspace: u64, step: u64, result: Result<Option<Vec<crate::preview::search::Match>>, String> },
+    FileLoaded { workspace: u64, request: u64, content: Content },
+}

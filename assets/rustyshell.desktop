@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rustyshell
+Comment=Terminal workspace manager
+Exec=rustyshell
+Icon=rustyshell
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=rustyshell

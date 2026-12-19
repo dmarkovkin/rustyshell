@@ -1,0 +1,42 @@
+/target
+
+# Local tools and editors
+/.claude/
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local documents and screenshots
+/*.pdf
+/Screenshot*
+
+# Keys, certificates and secrets
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.csr
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.snk
+*.kdbx
+*.gpg
+*.asc
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.ppk
+.env
+.env.*
+*.secret
+*secrets*.json
+*secrets*.toml
+*credentials*
+.netrc
