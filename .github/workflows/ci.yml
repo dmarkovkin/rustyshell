@@ -127,7 +127,9 @@ jobs:
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
+      # A published release takes no more files here, as releases are immutable. Given the files,
+      # gh makes a draft, uploads them and only then publishes it.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
