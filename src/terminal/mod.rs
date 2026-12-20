@@ -450,12 +450,12 @@ impl Terminal {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
+        // The application ends a terminal's programs before it lets the terminal go, while a test
+        // just drops it. Closing the PTY is not enough for all of them, and they would run on.
+        #[cfg(test)]
+        let _ = self.root.close();
         // Closing the PTY hangs up the shell and stops the I/O thread.
         let _ = self.notifier.0.send(Msg::Shutdown);
-        // Windows hangs nothing up. The application ends a terminal's programs before it lets the
-        // terminal go, while a test just drops it, and they would run until the last test.
-        #[cfg(all(test, windows))]
-        let _ = self.root.close();
     }
 }
 

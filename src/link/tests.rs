@@ -170,7 +170,9 @@ fn a_request_to_type_is_limited_and_ends_with_its_link() {
             std::thread::spawn(move || request(&socket, &send("ssh", "waits")))
         })
         .collect();
-    let ids: Vec<u64> = (0..3).map(|_| scene.next_approval().id).collect();
+    let mut ids: Vec<u64> = (0..3).map(|_| scene.next_approval().id).collect();
+    // They come from three threads, in any order.
+    ids.sort_unstable();
     let fourth = scene.ask(1, &send("ssh", "one too many"));
     assert!(!fourth.ok && fourth.text.contains("earlier requests"), "{fourth:?}");
 

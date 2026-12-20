@@ -852,6 +852,11 @@ pub(super) fn with_repository(isolation: Isolation) -> App {
     let store = temporary_store();
     let record = WorkspaceRecord { id: 1, name: "repo".to_owned(), directory: repository(), isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 };
     store.save(&SavedState { workspaces: vec![record], ..SavedState::default() }).expect("save");
+    if isolation != Isolation::Full {
+        // In a home without this folder fish spends its first seconds reading every manual page.
+        let completions = store.private_home(1, isolation).join(".cache/fish/generated_completions");
+        std::fs::create_dir_all(completions).expect("folder");
+    }
     App::new(Launch::default(), store)
 }
 
@@ -1035,6 +1040,19 @@ fn answer_terminals(app: &mut App) {
     }
 }
 
+/// Waits until the shell in front stays at its prompt: one that still starts runs programs of
+/// its own, between which it looks as if it waited.
+fn wait_for_prompt(app: &mut App) {
+    let shell = crate::sandbox::login_shell();
+    let mut since = None;
+    wait_until("the prompt", || {
+        answer_terminals(app);
+        let waits = app.active_tabs().expect("tabs").active().terminal.at_prompt(&shell);
+        since = if waits { since.or_else(|| Some(Instant::now())) } else { None };
+        since.is_some_and(|since| since.elapsed() > Duration::from_millis(500))
+    });
+}
+
 /// Runs two git commands one after the other, and tells how many tabs they opened.
 fn two_git_commands(isolation: Isolation) -> usize {
     let mut app = with_repository(isolation);
@@ -1043,8 +1061,7 @@ fn two_git_commands(isolation: Isolation) -> usize {
     let before = app.active_tabs().map_or(0, |tabs| tabs.iter().count());
     // There is nothing to pull from, so this one only leaves its tab at a prompt.
     let _ = app.update(Message::GitPull);
-    let shell = crate::sandbox::login_shell();
-    wait_until("the prompt", || app.active_tabs().expect("tabs").active().terminal.at_prompt(&shell));
+    wait_for_prompt(&mut app);
     let first = app.active_tabs().expect("tabs").active().id;
     // Another tab in front does not keep the command from the one it ran in.
     app.open_terminal(Launch::default());
@@ -1075,7 +1092,7 @@ fn a_git_command_leaves_a_working_tab_alone() {
     let mut app = with_repository(Isolation::Full);
     let _ = app.update(Message::GitPull);
     let shell = crate::sandbox::login_shell();
-    wait_until("the prompt", || app.active_tabs().expect("tabs").active().terminal.at_prompt(&shell));
+    wait_for_prompt(&mut app);
     let tabs = app.active_tabs().expect("tabs").iter().count();
     // Every shell runs a program called by name; this one waits for the line that follows.
     app.active_tabs_mut().expect("tabs").active_mut().input(b"git hash-object --stdin\r".to_vec());
