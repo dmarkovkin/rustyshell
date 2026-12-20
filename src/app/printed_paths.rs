@@ -20,10 +20,13 @@ pub fn resolve(printed: &str, workspace: &Path, home: Option<&Path>) -> Result<P
     // Plain forms, as the tree holds them: Windows resolves to `\\?\C:\...` otherwise.
     let found = plain_path(std::fs::canonicalize(&path).map_err(|_| not_here())?);
     let root = plain_path(std::fs::canonicalize(workspace).map_err(|_| not_here())?);
-    if !found.starts_with(&root) || !found.is_file() {
+    let inside = found.strip_prefix(&root).map_err(|_| not_here())?;
+    if !found.is_file() {
         return Err(not_here());
     }
-    Ok(found)
+    // Under the workspace as it is written, which is the tree's root: it may differ from the
+    // resolved one, as Windows' short names (`RUNNER~1`) do.
+    Ok(workspace.join(inside))
 }
 
 const JUMP_TOKEN: u64 = 1 << 63;
