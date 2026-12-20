@@ -34,7 +34,7 @@ jobs:
             # The tests share consoles and job objects; one at a time.
             test-args: "-- --test-threads=1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install system packages
         if: runner.os == 'Linux'
@@ -112,7 +112,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag against Cargo.toml
         run: |
