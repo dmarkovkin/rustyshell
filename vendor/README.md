@@ -18,3 +18,6 @@ Changes, in `src/raster.rs` and one argument in `src/engine.rs`:
 Every other image is drawn as before. On an update of iced, apply the same
 changes to the new version or drop the patch from `Cargo.toml` once upstream
 has an equivalent.
+
+The crate is MIT-licensed by its authors; `iced_tiny_skia/LICENSE` is its
+license, copied from iced. The changes above are also under MIT.

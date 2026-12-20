@@ -57,6 +57,21 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install cargo-about
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Check THIRD_PARTY_LICENSES.txt
+        if: runner.os == 'Linux'
+        run: |
+          scripts/third-party-licenses.sh
+          git diff --exit-code THIRD_PARTY_LICENSES.txt || {
+            echo "::error::THIRD_PARTY_LICENSES.txt is out of date; run scripts/third-party-licenses.sh and commit it"
+            exit 1
+          }
+
       - name: Clippy
         run: cargo clippy --release --all-targets --locked -- -D warnings
 
@@ -79,7 +94,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           name=rustyshell-$version-x86_64-windows
           mkdir -p "target/$name"
-          cp target/release/rustyshell.exe LICENSE README.md "target/$name/"
+          cp target/release/rustyshell.exe LICENSE THIRD_PARTY_LICENSES.txt README.md "target/$name/"
           (cd target && 7z a -tzip "$name.zip" "$name" > /dev/null)
           echo "PACKAGE=target/$name.zip" >> "$GITHUB_ENV"
 

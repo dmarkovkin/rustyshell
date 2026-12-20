@@ -182,3 +182,7 @@ Limits worth knowing:
 - The interface uses a One Dark palette with one blue accent, cards on a dark background, a proportional font for the interface and a monospace one for terminals and files. Marks of state are filled and colored: a dot blinks yellow for a working terminal, stays yellow for one done with output you have not seen, is green for one that is done and blinks blue for one whose Claude Code asks you something, and a shield wears the color of the isolation level. What can be pressed is a line icon.
 
 `src/app/ui_tests.rs` runs real input events through the widgets without a window. On Windows the tests need Git for Windows, whose `sh` stands in for `/bin/sh`, and run one at a time (`cargo test -- --test-threads=1`): many of its shells starting at once in consoles of their own sometimes print nothing.
+
+## License
+
+MIT, see `LICENSE`. The licenses of the crates rustyshell is built from are in `THIRD_PARTY_LICENSES.txt`; after changing dependencies, regenerate it with `scripts/third-party-licenses.sh` (needs `cargo install cargo-about --locked --features cli`). `vendor/iced_tiny_skia` is a patched copy of iced's renderer under its own MIT license, see `vendor/README.md`.
