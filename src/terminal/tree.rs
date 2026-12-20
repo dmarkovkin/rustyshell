@@ -275,6 +275,12 @@ mod windows {
                 }
             }
         }
+
+        #[cfg(test)]
+        pub fn ended(&self) -> bool {
+            // SAFETY: the handle is a live process handle with the rights asked for.
+            unsafe { WaitForSingleObject(self.handle, 0) == WAIT_OBJECT_0 }
+        }
     }
 
     impl Drop for Root {

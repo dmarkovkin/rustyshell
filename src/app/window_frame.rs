@@ -72,6 +72,21 @@ impl App {
         tabs.fold((0, 0), |(open, working), tab| (open + 1, working + usize::from(tab.busy || tab.waits())))
     }
 
+    /// Leaves the application. On Windows its terminals end first: a console closed while its
+    /// shell still starts may miss that it was, and the two would run on with no window. On Linux
+    /// the terminals hang up as they close.
+    fn quit(&self) -> Task<Message> {
+        #[cfg(windows)]
+        std::thread::scope(|scope| {
+            for tab in self.workspaces.iter().filter_map(|workspace| workspace.tabs.as_ref()).flat_map(Tabs::iter) {
+                let closer = tab.terminal.closer();
+                // One that does not end in time must not keep the window open.
+                scope.spawn(move || drop(closer.close()));
+            }
+        });
+        iced::exit()
+    }
+
     pub(super) fn window_message(&mut self, message: WindowMessage) -> Task<Message> {
         match message {
             WindowMessage::Press => self.window.pressed = true,
@@ -93,12 +108,12 @@ impl App {
             WindowMessage::CloseRequested => {
                 // Asked twice, the user means it.
                 if self.window.confirming_close || self.open_terminals().0 == 0 {
-                    return iced::exit();
+                    return self.quit();
                 }
                 self.close_forms();
                 self.window.confirming_close = true;
             }
-            WindowMessage::ConfirmClose => return iced::exit(),
+            WindowMessage::ConfirmClose => return self.quit(),
         }
         Task::none()
     }

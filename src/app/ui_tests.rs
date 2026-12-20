@@ -618,6 +618,17 @@ fn closing_with_open_terminals_asks_first() {
     assert_eq!(app.active_tabs().expect("tabs").iter().count(), 1, "the terminal stays");
 }
 
+#[cfg(windows)]
+#[test]
+fn quitting_ends_the_terminals() {
+    use super::window_frame::WindowMessage;
+    let mut app = app("cat");
+    let closer = app.active_tabs().expect("tabs").active().terminal.closer();
+    assert!(!closer.ended());
+    let _ = app.update(Message::Window(WindowMessage::ConfirmClose));
+    assert!(closer.ended(), "the shell of a terminal opened just before quitting");
+}
+
 #[test]
 fn closing_without_terminals_does_not_ask() {
     use super::window_frame::WindowMessage;

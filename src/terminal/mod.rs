@@ -218,6 +218,11 @@ impl Closer {
     pub fn close(&self) -> Result<(), String> {
         self.0.close()
     }
+
+    #[cfg(all(test, windows))]
+    pub fn ended(&self) -> bool {
+        self.0.ended()
+    }
 }
 
 /// A lock that a thread which panicked while holding it does not spoil.
