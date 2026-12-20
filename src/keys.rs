@@ -8,6 +8,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::untrusted::read_small;
+
 /// A key a sandbox can use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyInfo {
@@ -37,34 +39,6 @@ fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens a file for reading without following a link at its end and without waiting on a pipe.
-#[cfg(unix)]
-fn open_untrusted(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
-}
-
-#[cfg(not(unix))]
-fn open_untrusted(path: &Path) -> io::Result<File> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
-    }
-    File::open(path)
-}
-
-/// Reads a small regular file. Links, pipes, devices and large files give `None`.
-fn read_small(path: &Path) -> Option<String> {
-    let file = open_untrusted(path).ok()?;
-    // The type comes from the open file, so a swap after a check cannot slip anything in.
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_KEY_BYTES {
-        return None;
-    }
-    let mut text = String::new();
-    file.take(MAX_KEY_BYTES).read_to_string(&mut text).ok()?;
-    Some(text)
-}
-
 /// Whether anything, even a broken link, has this name.
 fn taken(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
@@ -88,12 +62,12 @@ fn looks_private(text: &str) -> bool {
 }
 
 fn is_private_key(path: &Path) -> bool {
-    read_small(path).is_some_and(|text| looks_private(&text))
+    read_small(path, MAX_KEY_BYTES).is_some_and(|(text, _)| looks_private(&text))
 }
 
 /// A public key is one line of a known type, so a private key can never be shown as one.
 fn public_key(path: &Path) -> Option<String> {
-    let text = read_small(path)?;
+    let (text, _) = read_small(path, MAX_KEY_BYTES)?;
     let line = text.trim();
     let single = !line.contains(['\n', '\r']);
     (single && !looks_private(line) && PUBLIC_PREFIXES.iter().any(|prefix| line.starts_with(prefix)))
@@ -222,17 +196,8 @@ fn private_workshop() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-
     fn scratch() -> PathBuf {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("rusty-keys-{}-{unique}", std::process::id()));
-        // Windows soon reuses process numbers, so a folder from an earlier run may still be there.
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).expect("folder");
-        root
+        crate::test_folder::test_folder("keys")
     }
 
     #[test]

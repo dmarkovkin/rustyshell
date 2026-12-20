@@ -24,8 +24,7 @@ struct Scene {
 
 impl Scene {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("rustyshell-windows-sandbox-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::test_folder::test_folder(&format!("windows-sandbox-{name}"));
         for folder in ["home/project", "settings/sandboxes/1/home", "shared"] {
             std::fs::create_dir_all(root.join(folder)).expect("scene folders");
         }
@@ -65,12 +64,6 @@ impl Scene {
             link: None,
         };
         plan(&policy, "C:\\Program Files\\PowerShell\\7\\pwsh.exe", &["-NoLogo".to_owned()], &[])
-    }
-}
-
-impl Drop for Scene {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

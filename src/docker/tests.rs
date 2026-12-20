@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::io::{BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -13,13 +12,8 @@ use super::http::{self, Framing};
 use super::proxy::{DaemonSocket, Proxy};
 use super::rules::{Daemon, LABEL, Scope, inspects_body, review};
 
-static NEXT: AtomicU32 = AtomicU32::new(0);
-
 fn temporary() -> PathBuf {
-    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!("rusty-docker-{}-{unique}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
-    std::fs::canonicalize(folder).expect("resolved")
+    std::fs::canonicalize(crate::test_folder::test_folder("docker")).expect("resolved")
 }
 
 /// Containers, volumes and networks by name, each with the workspace label it wears.

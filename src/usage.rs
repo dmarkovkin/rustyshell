@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::terminal::TerminalId;
+use crate::untrusted::read_small;
 
 /// Names the file a terminal's Claude Code leaves its numbers in.
 pub const VARIABLE: &str = "RUSTYSHELL_USAGE";
@@ -207,41 +208,12 @@ fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-/// Opens a file without following a link at its end and without waiting on a pipe.
-#[cfg(unix)]
-fn open_untrusted(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    File::options().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
-}
-
-#[cfg(not(unix))]
-fn open_untrusted(path: &Path) -> io::Result<File> {
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a link"));
-    }
-    File::open(path)
-}
-
-/// Reads a regular file of at most `limit` bytes. Anything else gives `None`.
-fn read_small(path: &Path, limit: u64) -> Option<(String, fs::Metadata)> {
-    let file = open_untrusted(path).ok()?;
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > limit {
-        return None;
-    }
-    let mut text = String::new();
-    file.take(limit).read_to_string(&mut text).ok()?;
-    Some((text, metadata))
-}
-
-/// The numbers in a terminal's file and when they were written, while a Claude Code there
-/// keeps them fresh.
-pub fn read(path: &Path) -> Option<(Usage, std::time::SystemTime)> {
+/// The numbers in a terminal's file, while a Claude Code there keeps them fresh.
+fn read(path: &Path) -> Option<Usage> {
     let (text, metadata) = read_small(path, MAX_FILE_BYTES)?;
-    let written = metadata.modified().ok()?;
-    let fresh = written.elapsed().is_ok_and(|age| age < FRESH);
+    let fresh = metadata.modified().ok()?.elapsed().is_ok_and(|age| age < FRESH);
     let usage = serde_json::from_str::<Usage>(&text).ok()?.checked();
-    (fresh && !usage.is_empty()).then_some((usage, written))
+    (fresh && !usage.is_empty()).then_some(usage)
 }
 
 /// When the Claude Code of the terminal with this file began to wait for an answer, if it waits.
@@ -298,7 +270,7 @@ fn read_all(folder: &Path, now: i64, known: &Report) -> Report {
         .filter_map(|entry| Some((entry.file_name().to_str()?.parse::<TerminalId>().ok()?, entry.path().join(FOLDER))))
         .collect();
     let asking = terminals.iter().filter_map(|(id, folder)| Some((*id, read_asking(&folder.join(ASK_FILE))?))).collect();
-    let found: Vec<(TerminalId, Usage)> = terminals.iter().filter_map(|(id, folder)| Some((*id, read(&folder.join(FILE))?.0))).collect();
+    let found: Vec<(TerminalId, Usage)> = terminals.iter().filter_map(|(id, folder)| Some((*id, read(&folder.join(FILE))?))).collect();
     let limit = |of: fn(&Usage) -> Option<Limit>, known: Option<Limit>| {
         let known = known.filter(|_| !found.is_empty());
         current(found.iter().filter_map(|(_, usage)| of(usage)).chain(known), now)
@@ -513,16 +485,8 @@ pub fn remove(home: &Path, trusted: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-
     fn scratch() -> PathBuf {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("rusty-usage-{}-{unique}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).expect("folder");
-        root
+        crate::test_folder::test_folder("usage")
     }
 
     const INPUT: &str = r#"{"session_id":"x","context_window":{"used_percentage":61,"current_usage":null},
@@ -551,9 +515,9 @@ mod tests {
         let file = folder.join(FILE);
         let usage = Usage::from_status_line(INPUT).expect("usage");
         write(&file, &usage).expect("write");
-        assert_eq!(read(&file).map(|(usage, _)| usage), Some(usage));
+        assert_eq!(read(&file), Some(usage));
         fs::write(&file, r#"{"context": 5000, "five_hour": {"used": -5}}"#).expect("write");
-        assert_eq!(read(&file).and_then(|(usage, _)| usage.five_hour).map(|limit| limit.used), Some(0.0), "numbers are kept in range");
+        assert_eq!(read(&file).and_then(|usage| usage.five_hour).map(|limit| limit.used), Some(0.0), "numbers are kept in range");
         fs::write(&file, "{}").expect("write");
         assert_eq!(read(&file), None, "nothing to show");
         #[cfg(unix)]
@@ -572,8 +536,6 @@ mod tests {
         let report = |name: &str, text: &str| {
             fs::create_dir_all(folder.join(name).join(FOLDER)).expect("folder");
             fs::write(folder.join(name).join(FOLDER).join(FILE), text).expect("write");
-            // File times can be as coarse as the clock's tick.
-            std::thread::sleep(Duration::from_millis(30));
         };
         report("3", r#"{"five_hour":{"used":10,"resets_at":5000},"seven_day":{"used":40,"resets_at":9000},"context":11}"#);
         report("bin", r#"{"five_hour":{"used":99},"context":99}"#);
@@ -603,7 +565,6 @@ mod tests {
         let report = |name: &str, text: &str| {
             fs::create_dir_all(folder.join(name).join(FOLDER)).expect("folder");
             fs::write(folder.join(name).join(FOLDER).join(FILE), text).expect("write");
-            std::thread::sleep(Duration::from_millis(30));
         };
         let none = Report::default();
         let five = |report: &Report| report.five_hour.map(|limit| (limit.used, limit.resets_at));

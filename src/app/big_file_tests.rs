@@ -5,16 +5,13 @@ use crate::preview::load::{Content, load};
 
 const LINES: usize = 400_000;
 
-/// A log past the size that is loaded whole, written once for every test.
+/// A log past the size that is loaded whole.
 fn big_log() -> std::path::PathBuf {
-    static LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    LOG.get_or_init(|| {
-        let path = std::env::temp_dir().join(format!("rustyshell-big-{}.log", std::process::id()));
-        let text: String = (0..LINES).map(|line| format!("entry {line:07} of a long log\n")).collect();
-        std::fs::write(&path, text).expect("log");
-        path
-    })
-    .clone()
+    static TEXT: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| (0..LINES).map(|line| format!("entry {line:07} of a long log\n")).collect());
+    let path = crate::test_folder::test_folder("big").join("long.log");
+    std::fs::write(&path, &*TEXT).expect("log");
+    path
 }
 
 fn showing_big_log() -> App {

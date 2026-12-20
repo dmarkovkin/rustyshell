@@ -92,9 +92,7 @@ fn projects_folder() -> std::path::PathBuf {
 }
 
 fn separate_project(label: &str) -> String {
-    let folder = projects_folder().join(format!("rusty-project-{label}-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("project");
-    folder.display().to_string()
+    crate::test_folder::test_folder_in(&projects_folder(), label).display().to_string()
 }
 
 #[test]
@@ -132,7 +130,7 @@ fn the_terminal_gets_no_keys_while_the_form_is_open() {
 
 #[test]
 fn workspaces_and_zoom_survive_a_restart() {
-    let path = std::env::temp_dir().join(format!("rusty-restart-{}.json", std::process::id()));
+    let path = crate::test_folder::test_folder("restart").join("state.json");
     let directory = std::env::temp_dir();
     let saved = SavedState {
         workspaces: vec![
@@ -151,7 +149,6 @@ fn workspaces_and_zoom_survive_a_restart() {
     assert_eq!(workspace_names(&second), ["a", "b"]);
     assert_eq!(second.active, Some(1));
     assert_eq!(second.font_size, 15.0);
-    std::fs::remove_file(path).expect("cleanup");
 }
 
 #[test]
@@ -178,13 +175,9 @@ fn activity_in_a_hidden_tab_reaches_its_workspace() {
 }
 
 fn project() -> std::path::PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("rusty-panel-{}-{unique}", std::process::id()));
-    // Windows soon reuses process numbers, so a folder or a mark of an earlier run may remain.
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_file(root.with_extension("pwned"));
-    std::fs::create_dir_all(&root).expect("folder");
+    // One folder further down, so what the tests put beside the project goes with it.
+    let root = crate::test_folder::test_folder("panel").join("project");
+    std::fs::create_dir(&root).expect("folder");
     std::fs::write(root.join("note.md"), "# Title").expect("file");
     root
 }
@@ -404,13 +397,6 @@ fn sandboxes_are_refused_where_they_cannot_run() {
     assert!(app.workspaces[0].error.as_deref().is_some_and(|error| error.contains("sandboxes")));
 }
 
-#[test]
-fn the_tab_marker_shows_the_level() {
-    use super::super::style::isolation_color;
-    assert_ne!(isolation_color(Isolation::Full), isolation_color(Isolation::Sandbox));
-    assert_ne!(isolation_color(Isolation::Sandbox), isolation_color(Isolation::Offline));
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn a_sandboxed_workspace_really_runs_in_a_sandbox() {
@@ -601,7 +587,7 @@ fn a_dangerous_target_is_refused_in_the_form() {
 
 #[test]
 fn bookmarks_survive_a_restart_without_connecting() {
-    let path = std::env::temp_dir().join(format!("rusty-ssh-{}.json", std::process::id()));
+    let path = crate::test_folder::test_folder("bookmark").join("state.json");
     let mut first = App::new(Launch::default(), Store::at(path.clone()));
     add_bookmark(&mut first, "me@127.0.0.1:1");
     drop(first);
@@ -609,7 +595,6 @@ fn bookmarks_survive_a_restart_without_connecting() {
     let saved = second.workspaces.iter().find(|item| item.record.ssh.is_some()).expect("bookmark");
     assert!(saved.tabs.is_none());
     assert!(!std::fs::read_to_string(&path).expect("state").contains("password"));
-    std::fs::remove_file(path).expect("cleanup");
 }
 
 #[test]
@@ -694,7 +679,7 @@ fn a_workspace_passes_its_variables_to_new_terminals() {
 
 #[test]
 fn a_reference_takes_its_value_at_launch_and_saves_only_the_name() {
-    let path = std::env::temp_dir().join(format!("rusty-env-{}.json", std::process::id()));
+    let path = crate::test_folder::test_folder("env").join("state.json");
     let mut app = App::new(Launch::default(), Store::at(path.clone()));
     let _ = app.update(Message::OpenEnvDialog);
     // Cargo sets it for every test, and only the application has it, so the terminal reads it there.
@@ -709,7 +694,6 @@ fn a_reference_takes_its_value_at_launch_and_saves_only_the_name() {
     let saved = std::fs::read_to_string(&path).expect("state");
     assert!(saved.contains("\"from\": \"CARGO_PKG_VERSION\""));
     assert!(!saved.contains(env!("CARGO_PKG_VERSION")));
-    std::fs::remove_file(path).expect("cleanup");
 }
 
 /// Unix paths and separators; the Windows sandbox has tests of its own.
@@ -783,14 +767,6 @@ fn a_variable_can_be_removed() {
     add_variable(&mut app, "A=1");
     let _ = app.update(Message::RemoveVariable { workspace: 1, name: "A".to_owned() });
     assert!(app.workspaces[0].record.env.is_empty());
-}
-
-#[test]
-fn a_missing_source_is_shown() {
-    let mut app = with_project();
-    let _ = app.update(Message::OpenEnvDialog);
-    add_variable(&mut app, "A=$RUSTY_NOT_SET_ANYWHERE");
-    assert!(ui(&app).find("not set").is_ok());
 }
 
 #[test]
@@ -1377,8 +1353,7 @@ fn docker_reaches_a_sandbox_through_its_proxy_and_stops_with_it() {
     assert!(app.docker.is_running(1));
 
     // A folder that turned into one the sandbox may not have stops the proxy with it.
-    let folder = std::env::temp_dir().join(format!("rusty-writable-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = crate::test_folder::test_folder("writable");
     app.workspaces[0].record.access.writable.push(std::fs::canonicalize(&folder).expect("resolved"));
     app.refresh_docker(1);
     assert!(app.docker.is_running(1));

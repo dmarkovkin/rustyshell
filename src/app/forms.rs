@@ -352,7 +352,7 @@ impl App {
     /// Searches a loaded file at once, and a large one on another thread, as it may take seconds.
     pub(super) fn search_changed(&mut self, query: String) -> Task<Message> {
         let Some(workspace) = self.active_workspace().map(|item| item.record.id) else { return Task::none() };
-        let Some(panel) = self.active_panel_mut() else { return Task::none() };
+        let Some(panel) = self.active_panel_mut().filter(|panel| panel.search.is_some()) else { return Task::none() };
         let matches = panel.text_lines().map(|lines| find(lines, &query)).unwrap_or_default();
         let large = panel.large_file().cloned();
         let Some(search) = &mut panel.search else { return Task::none() };

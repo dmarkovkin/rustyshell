@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering as Counter};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::{UnboundedReceiver, unbounded};
@@ -9,8 +8,6 @@ use super::protocol::{Reply, Request};
 use super::*;
 use crate::terminal::{Launch, Terminal};
 
-static NEXT: AtomicU32 = AtomicU32::new(0);
-
 struct Scene {
     hub: Hub,
     events: UnboundedReceiver<LinkEvent>,
@@ -19,8 +16,7 @@ struct Scene {
 }
 
 fn scene() -> Scene {
-    let unique = NEXT.fetch_add(1, Counter::Relaxed);
-    let folder = std::env::temp_dir().join(format!("rustyshell-links-{}-{unique}", std::process::id()));
+    let folder = crate::test_folder::test_folder("links");
     let (sender, events) = unbounded();
     Scene { hub: Hub::new(folder, sender), events, terminals: Vec::new(), handles: HashMap::new() }
 }
@@ -281,7 +277,7 @@ fn names_are_plain_and_unique() {
 
 #[test]
 fn each_instance_keeps_its_own_folder_and_clears_ended_ones() {
-    let base = std::env::temp_dir().join(format!("rustyshell-instances-{}", std::process::id()));
+    let base = crate::test_folder::test_folder("instances");
     let ended = base.join((u32::MAX - 7).to_string());
     std::fs::create_dir_all(&ended).expect("ended folder");
     let (sender, _events) = unbounded();

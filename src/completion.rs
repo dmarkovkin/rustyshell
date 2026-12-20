@@ -56,10 +56,12 @@ pub fn complete(input: &str, home: Option<&Path>) -> Completion {
     let mut names: Vec<String> = entries
         .flatten()
         .take(MAX_READ)
-        .filter(|entry| fs::metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir()))
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.to_lowercase().starts_with(&wanted))
-        .filter(|name| !name.starts_with('.') || prefix.starts_with('.'))
+        .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry))
+        .filter(|(name, _)| !name.starts_with('.') || prefix.starts_with('.'))
+        .filter(|(name, _)| name.to_lowercase().starts_with(&wanted))
+        // Asked last, as it goes to the disk for each entry.
+        .filter(|(_, entry)| fs::metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir()))
+        .map(|(name, _)| name)
         .collect();
     names.sort_by_key(|name| name.to_lowercase());
 
@@ -81,13 +83,9 @@ pub fn complete(input: &str, home: Option<&Path>) -> Completion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static NEXT: AtomicU32 = AtomicU32::new(0);
 
     fn tree() -> PathBuf {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("rusty-complete-{}-{unique}", std::process::id()));
+        let root = crate::test_folder::test_folder("complete");
         for name in ["projects", "project-two", "Photos", ".hidden"] {
             fs::create_dir_all(root.join(name)).expect("folder");
         }

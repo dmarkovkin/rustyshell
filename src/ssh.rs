@@ -293,9 +293,7 @@ mod tests {
     }
 
     fn scratch_key(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("rusty-ssh-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = crate::test_folder::test_folder(&format!("ssh-{name}"));
         let key = folder.join("id_test");
         std::fs::write(&key, "-----BEGIN OPENSSH PRIVATE KEY-----\n").expect("key");
         key

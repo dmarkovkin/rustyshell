@@ -166,7 +166,7 @@ mod tests {
     fn folders_the_sandbox_may_change_are_checked() {
         let home = home().expect("home");
         let settings = [home.join(".config").join("rustyshell")];
-        let root = std::env::temp_dir().join(format!("rusty-access-{}", std::process::id()));
+        let root = crate::test_folder::test_folder("access");
         let (project, data) = (root.join("project"), root.join("data"));
         std::fs::create_dir_all(&project).expect("project");
         std::fs::create_dir_all(data.join("inner")).expect("data");
@@ -179,7 +179,6 @@ mod tests {
         }
         assert!(writable_folder(&project.display().to_string(), &[], &project, &settings).is_err(), "the project itself");
         assert!(writable_folder(&root.display().to_string(), &[], &project, &settings).is_err(), "a folder around the project");
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

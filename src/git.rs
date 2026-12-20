@@ -401,15 +401,13 @@ mod tests {
 
     #[test]
     fn a_script_file_keeps_its_arguments_whole() {
-        let folder = std::env::temp_dir().join(format!("rusty-script-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = crate::test_folder::test_folder("script");
         let arguments = ["it's $(echo pwned)\n`two` \"lines\"".to_owned(), "*".to_owned()];
         let env = [("RUSTY_TEST_NAME".to_owned(), "A 'B' $C".to_owned())];
         let script = "printf '<%s>' \"$RUSTY_TEST_NAME\" \"$@\"";
         let file = folder.join("script");
         std::fs::write(&file, script_file(script, &arguments, &env, &folder)).expect("file");
         let output = Command::new(script_shell()).arg(&file).output().expect("shell");
-        let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(String::from_utf8_lossy(&output.stdout), format!("<A 'B' $C><{}><*>", arguments[0]));
         let none = script_file("echo \"$#\"", &[], &[], std::path::Path::new("."));
         assert!(none.contains("\nset --\necho"), "{none}");

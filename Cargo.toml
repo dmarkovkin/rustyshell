@@ -21,6 +21,12 @@ codegen-units = 1
 lto = true
 strip = true
 
+# For the tests: the shipped code's optimizations, without the slow link of the whole program.
+[profile.quick]
+inherits = "release"
+codegen-units = 16
+lto = false
+
 [dev-dependencies]
 iced_test = "0.14"
 

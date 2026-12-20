@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::load::open_regular;
-use super::search::{Match, find_in_line, needle};
+use super::search::{Match, Needle};
 use super::{Line, PLAIN};
 
 /// Lines between two remembered offsets: the index of 100 million lines takes about 3 MB, and
@@ -174,7 +174,7 @@ impl LargeFile {
 
     /// Finds `query` line by line, ignoring case. `None` means a newer search replaced this one.
     pub fn search(&self, query: &str, generation: u64) -> io::Result<Option<Vec<Match>>> {
-        let needle = needle(query);
+        let needle = Needle::new(query);
         let mut matches = Vec::new();
         if needle.is_empty() {
             return Ok(Some(matches));
@@ -186,7 +186,7 @@ impl LargeFile {
             if line % CANCEL_CHECK == 0 && self.generation.load(Ordering::Relaxed) != generation {
                 return Ok(None);
             }
-            if !find_in_line(&to_line(&bytes), line, &needle, &mut matches) {
+            if !needle.is_absent(&bytes) && !needle.find_in_line(&to_line(&bytes), line, &mut matches) {
                 break;
             }
             line += 1;

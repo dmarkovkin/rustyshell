@@ -206,13 +206,9 @@ impl FileTree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static NEXT: AtomicU32 = AtomicU32::new(0);
 
     fn project() -> PathBuf {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("rusty-tree-{}-{unique}", std::process::id()));
+        let root = crate::test_folder::test_folder("tree");
         fs::create_dir_all(root.join("src")).expect("folder");
         fs::write(root.join("src/main.rs"), "").expect("file");
         fs::write(root.join("Zebra.txt"), "").expect("file");

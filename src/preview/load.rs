@@ -187,15 +187,9 @@ pub fn load(path: &Path) -> Content {
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static NEXT: AtomicU32 = AtomicU32::new(0);
 
     fn file(name: &str, bytes: &[u8]) -> PathBuf {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!("rusty-load-{}-{unique}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("directory");
-        let path = directory.join(name);
+        let path = crate::test_folder::test_folder("load").join(name);
         std::fs::write(&path, bytes).expect("write");
         path
     }

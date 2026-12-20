@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn only_files_inside_the_workspace_open() {
-        let root = std::env::temp_dir().join(format!("rustyshell-printed-{}", std::process::id()));
+        let root = crate::test_folder::test_folder("printed");
         std::fs::create_dir_all(root.join("src")).expect("folder");
         std::fs::write(root.join("src").join("main.rs"), "fn main() {}").expect("file");
         let inside = resolve("src/main.rs", &root, None).expect("inside");

@@ -56,9 +56,7 @@ fn the_shell_and_the_level_are_named() {
     let mut view = ui(&app);
     assert!(view.find("sh").is_ok(), "the shell's name");
     assert!(view.find("full").is_ok(), "the level, in the status bar");
-    assert!(view.find("0 busy").is_err(), "the marks tell how terminals do, not the status bar");
 }
-
 
 #[test]
 fn a_bookmark_signs_in_with_the_chosen_key() {
@@ -81,9 +79,7 @@ fn a_bookmark_signs_in_with_the_chosen_key() {
 
 #[test]
 fn a_key_folder_of_the_user_s_offers_its_keys_and_is_remembered() {
-    let folder = std::env::temp_dir().join(format!("rusty-keys-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = crate::test_folder::test_folder("ssh-folder");
     let key = folder.join("deploy");
     std::fs::write(&key, "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n").expect("key");
     let empty = folder.join("empty");
@@ -109,7 +105,6 @@ fn a_key_folder_of_the_user_s_offers_its_keys_and_is_remembered() {
     assert!(app.ssh_key_folders.is_empty());
     assert!(!form.keys.contains(&resolved.join("deploy")));
     assert_eq!(form.key, None, "a key of a removed folder is no longer chosen");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]

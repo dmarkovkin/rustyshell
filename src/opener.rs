@@ -227,8 +227,7 @@ mod tests {
     use super::*;
 
     fn file(name: &str, executable: bool) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("rustyshell-open-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = crate::test_folder::test_folder("open");
         let path = folder.join(name);
         std::fs::write(&path, b"data").expect("file");
         #[cfg(unix)]

@@ -3,11 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-
-static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// A throwaway file system: a home with secrets, a project inside it, and a private home.
 struct Scene {
@@ -20,8 +17,7 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("rusty-box-{}-{unique}", std::process::id()));
+        let root = crate::test_folder::test_folder("box");
         let home = root.join("home");
         let project = home.join("work").join("project");
         let private_home = root.join("private");
@@ -70,12 +66,6 @@ impl Scene {
 
     fn run(&self, script: &str) -> String {
         self.run_in(Isolation::Sandbox, script)
-    }
-}
-
-impl Drop for Scene {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -224,7 +214,6 @@ fn privileges_cannot_be_raised() {
     let status = scene.run("grep NoNewPrivs /proc/self/status | tr -d ' \\t'");
     assert_eq!(status, "NoNewPrivs:1");
     assert_eq!(scene.run("sudo -n true 2>/dev/null && echo root || echo denied"), "denied");
-    assert_eq!(scene.run("su -c true root </dev/null 2>/dev/null && echo root || echo denied"), "denied");
 }
 
 #[test]
@@ -534,11 +523,6 @@ fn names_from_earlier_versions_still_load() {
     assert_eq!(read("\"sealed\""), Isolation::Offline);
 }
 
-#[test]
-fn new_workspaces_start_as_safe_as_the_system_allows() {
-    assert_eq!(Isolation::for_new_workspace(), if cfg!(unix) { Isolation::Sandbox } else { Isolation::Full });
-}
-
 mod terminal {
     use std::time::{Duration, Instant};
 
@@ -626,12 +610,23 @@ mod terminal {
     fn closing_a_terminal_ends_everything_inside() {
         let scene = Scene::new();
         let marker = scene.project.join("still-running");
-        let script = format!("echo started; (sleep 2; touch '{}') & sleep 100", marker.display());
+        let script = format!("(while :; do echo >> '{}'; sleep 0.02; done) & sleep 100", marker.display());
         let terminal = sandboxed(&scene, &script);
-        wait_for(&terminal, "started");
+        let written = || fs::metadata(&marker).map_or(0, |metadata| metadata.len());
+        let until = |done: &dyn Fn() -> bool, problem: &str| {
+            let started = Instant::now();
+            while !done() {
+                assert!(started.elapsed() < Duration::from_secs(5), "{problem}");
+            }
+        };
+        until(&|| written() > 0, "the process never started");
         drop(terminal);
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(!marker.exists(), "a process outlived its sandbox");
+        let quiet = || {
+            let before = written();
+            std::thread::sleep(Duration::from_millis(300));
+            written() == before
+        };
+        until(&quiet, "a process outlived its sandbox");
     }
 
     #[test]

@@ -1,4 +1,3 @@
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
 
@@ -25,11 +24,8 @@ fn a_resolved_folder_is_a_plain_drive_path() {
     assert!(!resolved.to_string_lossy().starts_with(r"\\?\"), "{}", resolved.display());
 }
 
-static NEXT: AtomicU32 = AtomicU32::new(0);
-
 fn temporary_store() -> (Store, PathBuf) {
-    let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("rusty-store-{}-{unique}", std::process::id()));
+    let root = crate::test_folder::test_folder("store");
     (Store::at(root.join("nested").join(FILE_NAME)), root)
 }
 
@@ -96,31 +92,28 @@ fn a_missing_file_gives_defaults() {
 
 #[test]
 fn saved_state_survives_a_round_trip() {
-    let (store, root) = temporary_store();
+    let (store, _root) = temporary_store();
     store.save(&sample()).expect("save");
     assert_eq!(store.load(), sample());
-    fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[cfg(unix)]
 #[test]
 fn the_file_is_private() {
     use std::os::unix::fs::PermissionsExt;
-    let (store, root) = temporary_store();
+    let (store, _root) = temporary_store();
     store.save(&sample()).expect("save");
     let mode = fs::metadata(&store.path).expect("metadata").permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]
 fn a_damaged_file_is_kept_for_recovery() {
-    let (store, root) = temporary_store();
+    let (store, _root) = temporary_store();
     fs::create_dir_all(store.path.parent().expect("parent")).expect("directory");
     fs::write(&store.path, "{not json").expect("write");
     assert_eq!(store.load(), SavedState::default());
     assert!(store.path.with_extension("damaged").exists());
-    fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]
@@ -135,11 +128,10 @@ fn a_file_that_cannot_be_read_is_not_replaced() {
 
 #[test]
 fn missing_fields_take_their_defaults() {
-    let (store, root) = temporary_store();
+    let (store, _root) = temporary_store();
     fs::create_dir_all(store.path.parent().expect("parent")).expect("directory");
     fs::write(&store.path, r#"{"workspaces":[]}"#).expect("write");
     assert_eq!(store.load().font_size, 14.0);
-    fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]
@@ -172,7 +164,6 @@ fn a_save_made_later_is_there_when_the_state_is_read() {
     // Dropping the store waits for what it still has to write.
     drop(store);
     assert_eq!(Store::at(path).load().font_size, 13.0);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

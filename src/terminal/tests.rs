@@ -173,27 +173,6 @@ fn output_marks_the_terminal_busy() {
     }
 }
 
-#[test]
-fn idle_redrawing_is_not_work() {
-    // What a waiting TUI sends: synchronized updates, cursor moves, hiding and showing it.
-    let script = "printf 'ready\\n'; sleep 3; i=0; while [ $i -lt 40 ]; do printf '\\033[?2026h\\033[5;1H\\033[?25l\\033[?2026l\\033[?25h\\0337\\0338'; sleep 0.05; i=$((i+1)); done; sleep 5";
-    let (terminal, mut events) = shell(script);
-    wait_for(&terminal, "ready");
-    // Wait out the busy period that printing `ready` started.
-    let started = Instant::now();
-    while terminal.handle().is_busy() || started.elapsed() < Duration::from_millis(2_900) {
-        assert!(started.elapsed() < Duration::from_secs(8), "the first output never ended");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    while events.try_recv().is_ok() {}
-    std::thread::sleep(Duration::from_millis(2_500));
-    let mut busy = false;
-    while let Ok(event) = events.try_recv() {
-        busy |= matches!(event, TerminalEvent::Activity { busy: true, .. });
-    }
-    assert!(!busy, "cursor moves alone counted as work");
-}
-
 fn point(line: i32, column: usize) -> Point {
     Point::new(Line(line), Column(column))
 }
@@ -375,6 +354,12 @@ fn a_redraw_does_not_end_a_drag() {
     assert_eq!(terminal.finish_selection().as_deref(), Some("hello world\nsecond"));
 }
 
+/// Whether nothing becomes news: the watcher looks at the screen 50 ms after output.
+fn stays_seen(terminal: &Terminal) -> bool {
+    std::thread::sleep(Duration::from_millis(300));
+    !terminal.unseen()
+}
+
 fn becomes_unseen(terminal: &Terminal) -> bool {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(2) {
@@ -389,7 +374,6 @@ fn becomes_unseen(terminal: &Terminal) -> bool {
 #[test]
 fn output_while_hidden_stays_unseen_until_shown() {
     let (terminal, _events) = shell("read line; printf 'later\\n'; sleep 5");
-    wait_for(&terminal, "");
     terminal.set_visible(false);
     terminal.send(b"\r".to_vec());
     wait_for(&terminal, "later");
@@ -403,7 +387,7 @@ fn output_in_view_is_seen() {
     let (terminal, _events) = shell("read line; printf 'shown\\n'; sleep 5");
     terminal.send(b"\r".to_vec());
     wait_for(&terminal, "shown");
-    assert!(!becomes_unseen(&terminal));
+    assert!(stays_seen(&terminal));
 }
 
 #[test]
@@ -412,7 +396,7 @@ fn a_hidden_terminal_that_only_redraws_is_not_unseen() {
     wait_for(&terminal, "second");
     std::thread::sleep(Duration::from_millis(200));
     terminal.set_visible(false);
-    assert!(!becomes_unseen(&terminal));
+    assert!(stays_seen(&terminal));
 }
 
 // Windows sends no SIGWINCH, so the shell there never learns of the resize.
@@ -425,20 +409,16 @@ fn a_hidden_terminal_drawing_again_after_a_resize_is_not_unseen() {
     terminal.set_visible(false);
     terminal.resize(GridSize { columns: 60, lines: 20, cell_width: 8, cell_height: 16 });
     wait_for(&terminal, "resized");
-    assert!(!becomes_unseen(&terminal));
+    assert!(stays_seen(&terminal));
 }
 
 /// Claude Code takes its `/effort` hint away a few seconds after an answer: nothing to look at.
 #[test]
-fn a_hint_taken_away_from_a_hidden_terminal_is_neither_work_nor_news() {
-    let (terminal, mut events) = shell("printf 'answer\\nhint'; read line; printf '\\033[2;1H\\033[2K'; sleep 5");
+fn a_hint_taken_away_from_a_hidden_terminal_is_no_news() {
+    let (terminal, _events) = shell("printf 'answer\\nhint'; read line; printf '\\033[2;1H\\033[2K'; sleep 5");
     wait_for(&terminal, "hint");
-    // The busy period of the answer ends first.
-    let started = Instant::now();
-    while !events.try_recv().is_ok_and(|event| matches!(event, TerminalEvent::Activity { busy: false, .. })) {
-        assert!(started.elapsed() < Duration::from_secs(10), "the answer never ends its busy period");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The watcher sees the hint before it goes.
+    std::thread::sleep(Duration::from_millis(200));
     terminal.set_visible(false);
     terminal.send(b"\r".to_vec());
     let started = Instant::now();
@@ -446,8 +426,27 @@ fn a_hint_taken_away_from_a_hidden_terminal_is_neither_work_nor_news() {
         assert!(started.elapsed() < Duration::from_secs(5), "the hint stays");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!becomes_unseen(&terminal));
-    while let Ok(event) = events.try_recv() {
-        assert!(!matches!(event, TerminalEvent::Activity { busy: true, .. }), "a hint taken away is no work");
-    }
+    assert!(stays_seen(&terminal));
+}
+
+#[test]
+fn only_a_screen_with_new_text_counts_as_work() {
+    let (terminal, _events) = shell("printf 'text\\n'; sleep 5");
+    wait_for(&terminal, "text");
+    let screen = terminal.with_term(super::watch::Screen::of);
+    let (sender, mut events) = unbounded();
+    let listener = super::Listener {
+        id: 1,
+        sender,
+        wakeup_pending: Default::default(),
+        visible: Default::default(),
+        unseen: Default::default(),
+        shown: Default::default(),
+        activity: std::sync::Arc::new(crate::activity::Activity::new(Duration::from_millis(50), Duration::ZERO)),
+        screen_changed: Default::default(),
+    };
+    listener.screen_changed(&screen, false);
+    assert!(events.try_recv().is_err(), "a redraw or a hint taken away is no work");
+    listener.screen_changed(&screen, true);
+    assert!(matches!(events.try_recv(), Ok(TerminalEvent::Activity { busy: true, .. })));
 }

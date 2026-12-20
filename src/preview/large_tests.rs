@@ -1,13 +1,9 @@
 use std::io::Write;
-use std::sync::atomic::{AtomicU32, Ordering as Counter};
 
 use super::*;
 
-static NEXT: AtomicU32 = AtomicU32::new(0);
-
 fn file_with(content: &[u8]) -> PathBuf {
-    let unique = NEXT.fetch_add(1, Counter::Relaxed);
-    let path = std::env::temp_dir().join(format!("rustyshell-large-{}-{unique}.txt", std::process::id()));
+    let path = crate::test_folder::test_folder("large").join("file.txt");
     std::fs::File::create(&path).and_then(|mut file| file.write_all(content)).expect("file");
     path
 }

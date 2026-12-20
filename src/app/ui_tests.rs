@@ -1,6 +1,5 @@
 //! Runs real input events through the widgets, without a window.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use iced::keyboard::key::{Code, Physical};
@@ -26,15 +25,9 @@ const GRID_TOP: f32 = GAP + BAR_HEIGHT + 2.0 * BAR_PADDING + GAP + PANE_INSET + 
 const GRID_LEFT: f32 = GAP + SIDEBAR_WIDTH + GAP + PANE_INSET + 4.0;
 const FONT_SIZE: f32 = 14.0;
 
-static NEXT_STORE: AtomicU32 = AtomicU32::new(0);
-
 /// Each test gets its own folder, as sandbox homes live next to the state file.
 fn temporary_store() -> Store {
-    let unique = NEXT_STORE.fetch_add(1, Ordering::Relaxed);
-    let folder = std::env::temp_dir().join(format!("rusty-ui-{}-{unique}", std::process::id()));
-    // Windows soon reuses process numbers, so state of an earlier run may still be there.
-    let _ = std::fs::remove_dir_all(&folder);
-    Store::at(folder.join("state.json"))
+    Store::at(crate::test_folder::test_folder("ui").join("state.json"))
 }
 
 fn app(script: &str) -> App {

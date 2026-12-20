@@ -73,10 +73,10 @@ jobs:
           }
 
       - name: Clippy
-        run: cargo clippy --release --all-targets --locked -- -D warnings
+        run: cargo clippy --profile quick --all-targets --locked -- -D warnings
 
       - name: Test
-        run: cargo test --release --locked ${{ matrix.test-args }}
+        run: cargo test --profile quick --locked ${{ matrix.test-args }}
 
       - name: Build
         run: cargo build --release --locked

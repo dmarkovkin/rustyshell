@@ -28,6 +28,9 @@ mod ssh;
 mod store;
 mod tabs;
 mod terminal;
+#[cfg(test)]
+mod test_folder;
+mod untrusted;
 mod usage;
 
 use std::process::ExitCode;
