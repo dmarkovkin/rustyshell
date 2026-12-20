@@ -170,7 +170,7 @@ To do this, rustyshell adds a status line command and hooks to Claude Code's set
 
 ## Settings
 
-Open **Settings** at the bottom of the sidebar to choose the shell, font, text size, terminal colors, window frame and code editors.
+Open **Settings** at the bottom of the sidebar to choose the shell, font, text size, terminal colors, window frame and code editors. The top of the window shows the version of rustyshell you are running.
 
 On Windows, the cup icon in the status bar keeps the computer awake and the screen unlocked during long tasks.
 
@@ -183,12 +183,17 @@ cargo run --release
 cargo test                          # Linux
 cargo test -- --test-threads=1      # Windows, needs Git for Windows
 scripts/package-linux.sh            # build the Linux package
-scripts/third-party-licenses.sh     # update the license list after changing dependencies
+scripts/third-party-licenses.sh     # update the license list after changing the version or dependencies
 ```
 
 The license script needs `cargo-about`: `cargo install cargo-about --locked --features cli`.
 
-CI checks every push and pull request on Linux and Windows. To publish a release, push a tag such as `v0.1.0` that matches the version in `Cargo.toml`.
+CI checks every push and pull request on Linux and Windows. To publish a release, set the version in `Cargo.toml`, update the license list, commit, and push a matching tag. CI then creates the release with the Linux and Windows builds:
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
 
 ## License
 

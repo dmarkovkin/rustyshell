@@ -18,6 +18,9 @@ const WIDTH: f32 = 620.0;
 const FONT_LIST_HEIGHT: f32 = 150.0;
 const MAX_HEIGHT: f32 = 560.0;
 
+/// This program and its version, from `Cargo.toml`.
+pub const VERSION: &str = concat!("rustyshell ", env!("CARGO_PKG_VERSION"));
+
 /// What the window shows besides its own state.
 pub struct Current<'a> {
     pub shell: Option<&'a ShellCommand>,
@@ -197,7 +200,13 @@ fn programs_section<'a>(dialog: &'a SettingsDialog, current: &Current<'a>) -> El
 
 pub fn settings_dialog<'a>(dialog: &'a SettingsDialog, current: Current<'a>) -> Element<'a, Message> {
     let close = row_button(Icon::Close, MUTED, Message::Escape);
-    let title = row![container(text("Settings").size(TEXT_SIZE).color(TEXT)).width(Length::Fill), close].align_y(Alignment::Center);
+    let title = row![
+        text("Settings").size(TEXT_SIZE).color(TEXT),
+        container(text(VERSION).size(SMALL_TEXT_SIZE).color(FAINT)).width(Length::Fill),
+        close,
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
     let mut body = column![shell_section(dialog, &current), font_section(dialog, &current), colors_section(&current), frame_section(&current), programs_section(dialog, &current), claude_section(&current)].spacing(18);
     // Sandboxes exist only where they can run.
     if Isolation::available().len() > 1 {

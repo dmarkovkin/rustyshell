@@ -18,6 +18,7 @@ fn the_sidebar_opens_the_settings() {
     assert!(app.settings.is_some());
     assert!(!app.keyboard_is_free());
     assert!(ui(&app).find("System default").is_ok());
+    assert!(ui(&app).find(crate::app::settings_view::VERSION).is_ok());
 }
 
 #[test]
