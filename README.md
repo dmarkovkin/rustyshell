@@ -2,6 +2,8 @@
 
 rustyshell is a terminal for Linux and Windows that keeps your projects side by side. Each project gets its own workspace with tabs, a file viewer and git tools, and can run in a sandbox. It is handy for working with several AI coding agents at once: you can see which ones are busy, which are done and which are waiting for you.
 
+> **Warranty:** none. **Support:** best effort, where "best" is doing a lot of the work. **Roadmap:** whatever annoys me next. This is a personal tool that happens to be public.
+
 ## Features
 
 - Workspaces with tabs, one per project folder
