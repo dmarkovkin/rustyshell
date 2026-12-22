@@ -48,7 +48,7 @@ impl App {
         let (workspace, tab) = self.locate(id)?;
         let item = &self.workspaces[workspace];
         let tab: &Tab = item.tabs.as_ref()?.iter().nth(tab)?;
-        Some(Peer { id, label: tab.label().to_owned(), reach: reach(&item.record), handle: tab.terminal.handle() })
+        Some(Peer { id, label: tab.link_label().to_owned(), reach: reach(&item.record), handle: tab.terminal.handle() })
     }
 
     /// Every other open terminal, linked ones first.

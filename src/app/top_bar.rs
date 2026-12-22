@@ -74,7 +74,8 @@ fn title<'a>(state: BarState<'a>) -> Element<'a, Message> {
     } else if let (Some(workspace), Some(tab)) = (state.workspace, tab) {
         let record = &workspace.record;
         let place = record.ssh.as_ref().map_or_else(|| short_path(&record.directory), SshBookmark::label);
-        line = line.push(plain_text(tab.shell.as_str(), SMALL_TEXT_SIZE, FAINT)).push(plain_text(place, SMALL_TEXT_SIZE, FAINT));
+        let shell = (tab.label() != tab.shell).then(|| plain_text(tab.shell.as_str(), SMALL_TEXT_SIZE, FAINT));
+        line = line.push(shell).push(plain_text(place, SMALL_TEXT_SIZE, FAINT));
     }
     container(line).clip(true).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center).into()
 }

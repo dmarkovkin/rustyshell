@@ -258,7 +258,13 @@ fn tab_row<'a>(tab: &'a Tab, alike: bool, state: &SidebarState<'a>) -> Element<'
     let title: Element<'a, Message> = match renaming {
         Some(renaming) => rename_field(renaming),
         None => {
-            let color = if selected || matches!(tab.status(), Status::Waiting | Status::Unseen) { BRIGHT } else { TEXT };
+            let color = match tab.status() {
+                _ if selected => BRIGHT,
+                Status::Waiting | Status::Unseen => BRIGHT,
+                // What it is called by has ended.
+                _ if tab.is_past() => FAINT,
+                _ => TEXT,
+            };
             let mut title = row![line_text(tab.label(), TEXT_SIZE, color)].spacing(6).align_y(Alignment::Center);
             if alike {
                 title = row![line_text(id.to_string(), SMALL_TEXT_SIZE, FAINT), title].spacing(6).align_y(Alignment::Center);

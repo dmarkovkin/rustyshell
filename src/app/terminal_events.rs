@@ -3,6 +3,7 @@
 use alacritty_terminal::event::Event;
 
 use super::update::DEFAULT_FONT_SIZE;
+use super::tab_name::read_title;
 use super::{APP_NAME, App, Message};
 use crate::opener::open_link;
 use crate::terminal::input::Shortcut;
@@ -175,6 +176,15 @@ impl App {
                 }
                 return;
             }
+            TerminalEvent::Command { id, command } => {
+                if let Some((workspace, tab)) = self.locate(id)
+                    && let Some(tabs) = &mut self.workspaces[workspace].tabs
+                {
+                    let clean = |command: String| command.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).take(MAX_TITLE).collect();
+                    tabs.get_mut(tab).commands.found(command.map(clean));
+                }
+                return;
+            }
             TerminalEvent::Emulator { id, event } => (id, event),
         };
         if let Event::ChildExit(status) = &event
@@ -205,6 +215,8 @@ impl App {
             // A program names its tab, and may try any length.
             Event::Title(title) => {
                 let title: String = without_mark(&title).chars().filter(|character| !character.is_control()).take(MAX_TITLE).collect();
+                let (title, command) = read_title(&title);
+                tab.commands.typed(command);
                 let home = crate::sandbox::real_home();
                 tab.title = with_short_home(without_user(&title, here), home.as_deref().and_then(std::path::Path::to_str));
             }

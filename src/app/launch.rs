@@ -107,7 +107,7 @@ impl App {
         let chosen = self.shell.as_ref().map(|shell| (shell.program.clone(), shell.args.clone()));
         let program = record.ssh.as_ref().map(SshBookmark::command).or(launch.program).or(chosen);
         let shell = program.as_ref().map_or_else(sandbox::login_shell, |(program, _)| program.clone());
-        let shell = PathBuf::from(&shell).file_stem().map_or(shell.clone(), |stem| stem.to_string_lossy().into_owned());
+        let shell = PathBuf::from(&shell).file_stem().map_or(shell.clone(), |stem| super::tab_name::shell_name(&stem.to_string_lossy()));
         // What the launch brings comes first; the workspace's own variables are set over it when
         // it is isolated.
         let mut launch = Launch { program, directory: Some(directory), env: launch.env };
@@ -137,7 +137,7 @@ impl App {
                 let title = self.workspaces[index].record.ssh.as_ref().map(SshBookmark::label);
                 // Until the program names itself, the tab shows the shell.
                 let title = title.unwrap_or_else(|| shell.clone());
-                let tab = Tab { id, title, name: None, shell, failed: None, busy: false, asked: 0, typed: crate::usage::now_millis(), since: std::time::Instant::now(), terminal };
+                let tab = Tab { id, title, name: None, commands: Default::default(), shell, failed: None, busy: false, asked: 0, typed: crate::usage::now_millis(), since: std::time::Instant::now(), terminal };
                 match &mut self.workspaces[index].tabs {
                     Some(tabs) => tabs.push(tab),
                     tabs @ None => *tabs = Some(Tabs::new(tab)),

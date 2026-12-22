@@ -15,7 +15,7 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::vte::ansi::Color;
 
 use super::Listener;
-use super::jobs::Jobs;
+use super::jobs::{Command, Jobs};
 
 /// Output arrives while the emulator holds its lock, so the screen is read a moment later.
 const SETTLE: Duration = Duration::from_millis(50);
@@ -88,11 +88,40 @@ pub struct Shown {
     pub latest: Option<Screen>,
 }
 
+/// Tells which command a terminal runs, once two looks in a row found it: most take a moment,
+/// and each would flash in the list of terminals.
+#[derive(Default)]
+struct Naming {
+    candidate: Option<Command>,
+    told: Option<Command>,
+}
+
+impl Naming {
+    /// What to tell after a look, if anything changed.
+    fn look(&mut self, found: Option<Command>) -> Option<Option<String>> {
+        if found.is_none() {
+            self.candidate = None;
+            return self.told.take().map(|_| None);
+        }
+        if found == self.told {
+            self.candidate = None;
+            return None;
+        }
+        if found != self.candidate {
+            self.candidate = found;
+            return None;
+        }
+        self.told = self.candidate.take();
+        Some(self.told.as_ref().map(|command| command.name.clone()))
+    }
+}
+
 /// A terminal whose background jobs are looked at.
 struct Looked {
     listener: Listener,
     term: Weak<FairMutex<Term<Listener>>>,
     jobs: Jobs,
+    naming: Naming,
 }
 
 /// The terminals one thread looks at, and whether that thread runs.
@@ -119,6 +148,10 @@ fn look() {
         for looked in &mut terminals {
             if looked.jobs.working() {
                 looked.listener.track_activity(false);
+            }
+            let found = looked.jobs.command();
+            if let Some(command) = looked.naming.look(found) {
+                looked.listener.tell_command(command);
             }
         }
         let mut looking = looking();
@@ -150,7 +183,7 @@ pub fn start(listener: Listener, term: Weak<FairMutex<Term<Listener>>>, jobs: Jo
     let (wake, woken) = sync_channel(1);
     let (screen, screen_term) = (listener.clone(), term.clone());
     std::thread::spawn(move || watch(&screen, &screen_term, &woken));
-    look_at(Looked { listener, term, jobs });
+    look_at(Looked { listener, term, jobs, naming: Naming::default() });
     wake
 }
 
@@ -197,6 +230,21 @@ mod tests {
         parser.advance(&mut term, b"!");
         assert_ne!(Screen::of(&term), before);
         assert!(Screen::of(&term).adds_to(&before));
+    }
+
+    #[test]
+    fn a_command_is_told_after_a_moment_and_its_end_at_once() {
+        let command = |pid: u32| Some(Command { process: (pid, 1), name: format!("command {pid}") });
+        let mut naming = Naming::default();
+        assert_eq!(naming.look(None), None);
+        assert_eq!(naming.look(command(1)), None);
+        assert_eq!(naming.look(command(2)), None, "the first was quick");
+        assert_eq!(naming.look(command(2)), Some(Some("command 2".to_owned())));
+        assert_eq!(naming.look(command(2)), None);
+        assert_eq!(naming.look(command(3)), None);
+        assert_eq!(naming.look(command(3)), Some(Some("command 3".to_owned())));
+        assert_eq!(naming.look(None), Some(None));
+        assert_eq!(naming.look(None), None);
     }
 
     #[test]

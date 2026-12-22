@@ -3,6 +3,9 @@
 pub mod frame;
 pub mod handle;
 pub mod input;
+// Only there do the processes tell what runs; the titles are read everywhere.
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub mod command_name;
 mod jobs;
 pub mod links;
 pub mod mouse;
@@ -43,6 +46,8 @@ pub type TerminalId = u64;
 pub enum TerminalEvent {
     Emulator { id: TerminalId, event: Event },
     Activity { id: TerminalId, busy: bool },
+    /// The command its shell runs, once it ran for a moment, or none any more.
+    Command { id: TerminalId, command: Option<String> },
 }
 
 pub type EventSender = UnboundedSender<TerminalEvent>;
@@ -106,6 +111,12 @@ impl Listener {
             self.activity.finish();
             self.send(TerminalEvent::Activity { id: self.id, busy: false });
         }
+    }
+}
+
+impl Listener {
+    fn tell_command(&self, command: Option<String>) {
+        self.send(TerminalEvent::Command { id: self.id, command });
     }
 }
 

@@ -15,8 +15,20 @@
 #[cfg(target_os = "linux")]
 const WORK_TICKS: u64 = 3;
 
-#[cfg(any(target_os = "linux", windows, test))]
 const SHELLS: [&str; 10] = ["sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "ash", "tcsh", "nu"];
+
+/// Whether `name`, as [`program_name`] gives it, is a shell of the kind that takes `-c`.
+pub fn is_shell(name: &str) -> bool {
+    SHELLS.contains(&name)
+}
+
+/// A command that a terminal's shell runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    /// The process and its start, which tell it from another one started alike.
+    pub process: (u32, u64),
+    pub name: String,
+}
 
 /// What a process below a terminal is to the look for work the screen does not show.
 #[cfg(any(target_os = "linux", windows, test))]
@@ -73,7 +85,6 @@ fn is_helper(arguments: &[String]) -> bool {
 }
 
 /// Whether `arguments`, a program and what it was given, start a shell that runs a command.
-#[cfg(any(target_os = "linux", windows, test))]
 pub fn is_command_shell(arguments: &[String]) -> bool {
     let Some(program) = arguments.first() else { return false };
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program).trim_start_matches('-').to_ascii_lowercase();
@@ -100,8 +111,7 @@ pub fn is_command_shell(arguments: &[String]) -> bool {
 }
 
 /// A program's name as the processes show it: without its folder and `.exe`, in small letters.
-#[cfg(any(target_os = "linux", windows, test))]
-fn program_name(program: &str) -> String {
+pub fn program_name(program: &str) -> String {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
     name.strip_suffix(".exe").map_or_else(|| name.clone(), str::to_owned)
 }
@@ -139,6 +149,10 @@ impl Jobs {
     pub fn working(&mut self) -> bool {
         false
     }
+
+    pub fn command(&mut self) -> Option<Command> {
+        None
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -147,7 +161,8 @@ mod linux {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use super::{Kind, WORK_TICKS, is_command_shell, program_name};
+    use super::{Command, Kind, WORK_TICKS, is_command_shell, program_name};
+    use crate::terminal::command_name::command_name;
 
     /// How old a listing of the processes may be and still serve a terminal's look.
     const SNAPSHOT_AGE: Duration = Duration::from_millis(400);
@@ -159,6 +174,9 @@ mod linux {
         pub start: u64,
         /// Its own processor time and that of the children it has collected.
         pub ticks: u64,
+        /// Its group, and the group its terminal gives the keyboard to.
+        pub group: i32,
+        pub front: i32,
     }
 
     pub(super) fn parse_stat(stat: &str) -> Option<Process> {
@@ -168,7 +186,8 @@ mod linux {
         }
         let number = |index: usize| fields.get(index)?.parse::<u64>().ok();
         let ticks = number(11)? + number(12)? + number(13)? + number(14)?;
-        Some(Process { parent: fields.get(1)?.parse().ok()?, start: number(19)?, ticks })
+        let signed = |index: usize| fields.get(index)?.parse::<i32>().ok();
+        Some(Process { parent: signed(1)?, start: number(19)?, ticks, group: signed(2)?, front: signed(5)? })
     }
 
     fn arguments(pid: i32) -> Vec<String> {
@@ -298,6 +317,20 @@ mod linux {
             self.seen = now;
             spent >= WORK_TICKS
         }
+
+        /// The command in front: the first of the group that has the terminal's keyboard. The
+        /// shell itself is that group while it waits at its prompt.
+        pub fn command(&mut self) -> Option<Command> {
+            let processes = snapshot();
+            let front = processes.get(&self.root)?.front;
+            if front <= 0 || front == self.root {
+                return None;
+            }
+            // The first may have ended before the others of its pipe.
+            let of_group = || processes.iter().filter(|(_, process)| process.group == front).map(|(pid, _)| *pid).min();
+            let pid = if processes.contains_key(&front) { front } else { of_group()? };
+            Some(Command { process: (pid as u32, processes[&pid].start), name: command_name(&arguments(pid))? })
+        }
     }
 
     #[cfg(test)]
@@ -305,13 +338,13 @@ mod linux {
         use super::*;
 
         fn process(parent: i32) -> Process {
-            Process { parent, start: 1, ticks: 0 }
+            Process { parent, start: 1, ticks: 0, group: 1, front: 1 }
         }
 
         #[test]
         fn reads_the_parent_start_and_time() {
             let stat = "42 (my (odd) name) S 7 42 42 0 -1 4194560 100 0 0 0 5 6 7 8 20 0 1 0 999 0 0";
-            assert_eq!(parse_stat(stat), Some(Process { parent: 7, start: 999, ticks: 26 }));
+            assert_eq!(parse_stat(stat), Some(Process { parent: 7, start: 999, ticks: 26, group: 42, front: -1 }));
             assert_eq!(parse_stat("42 (gone) Z 7 42 42 0 -1 0 0 0 0 0 5 6 7 8 20 0 1 0 999"), None);
         }
 
@@ -428,11 +461,12 @@ mod windows {
         AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, QueryFullProcessImageNameW,
     };
     use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
-    use super::{Kind, is_command_shell, program_name};
+    use super::{Command, Kind, is_command_shell, program_name};
+    use crate::terminal::command_name::{command_name, is_idle_shell};
 
     /// Processor time, in units of 100 nanoseconds, the jobs must spend between two looks to
     /// count as work: 30 milliseconds, as on Linux.
@@ -578,6 +612,19 @@ mod windows {
             ok.then(|| (ticks(created), ticks(kernel) + ticks(user)))
         }
 
+        /// The file of its program.
+        fn file(&self) -> Option<std::path::PathBuf> {
+            let mut buffer = vec![0u16; 1024];
+            let mut length = buffer.len() as u32;
+            // SAFETY: the buffer holds `length` letters, which the call sets to those it wrote.
+            let ok = unsafe { QueryFullProcessImageNameW(self.0, 0, buffer.as_mut_ptr(), &mut length) } != 0;
+            ok.then(|| String::from_utf16_lossy(&buffer[..length as usize]).into())
+        }
+
+        fn arguments(&self) -> Vec<String> {
+            self.command_line().map(|line| split(&line)).unwrap_or_default()
+        }
+
         fn command_line(&self) -> Option<String> {
             let mut size = 0u32;
             // SAFETY: the first call only reports the size the second one needs.
@@ -602,6 +649,18 @@ mod windows {
                 Some(String::from_utf16_lossy(units))
             }
         }
+    }
+
+    /// Whether the program in `file` opens windows of its own rather than writing to a console.
+    /// Its header tells; what cannot be read counts as one for the console.
+    fn has_windows(file: &std::path::Path) -> bool {
+        use std::io::Read;
+        const WINDOWS_PROGRAM: u8 = 2;
+        let mut head = Vec::new();
+        let read = std::fs::File::open(file).and_then(|file| file.take(4096).read_to_end(&mut head));
+        // Where the header begins stands at 0x3c, and the kind of program 92 bytes into it.
+        let at = head.get(0x3c..0x40).and_then(|bytes| bytes.try_into().ok()).map(u32::from_le_bytes);
+        read.is_ok() && at.and_then(|at| head.get(at as usize + 92)) == Some(&WINDOWS_PROGRAM)
     }
 
     /// Splits a command line as programs themselves do.
@@ -642,6 +701,8 @@ mod windows {
         root_arguments: Option<Vec<String>>,
         /// Lists what the root started; `None` if the root could not be put in a job.
         job: Option<Arc<Job>>,
+        /// Which of the processes the shell started have windows of their own.
+        windowed: HashMap<(u32, u64), bool>,
     }
 
     /// Tells whether a terminal's shell waits at its prompt, so a command can be typed into it.
@@ -695,7 +756,7 @@ mod windows {
 
     impl Jobs {
         pub fn new(root: u32) -> Self {
-            Self { root, seen: HashMap::new(), shells: HashMap::new(), root_arguments: None, job: Job::of(root).map(Arc::new) }
+            Self { root, seen: HashMap::new(), shells: HashMap::new(), root_arguments: None, job: Job::of(root).map(Arc::new), windowed: HashMap::new() }
         }
 
         pub fn prompt(&self) -> Prompt {
@@ -805,6 +866,49 @@ mod windows {
             self.seen = now;
             spent >= WORK_TIME
         }
+
+        /// The command the terminal's shell runs. The shell is the last one that reads what is
+        /// typed among the processes that started one another from the root on; what it started
+        /// last is the command, unless that has windows of its own, for which no shell waits.
+        pub fn command(&mut self) -> Option<Command> {
+            let parents = parents();
+            // Started before its parent: the parent's number was reused, so it is no child.
+            let below = |parent: u32, parent_start: u64| -> Vec<(u32, u64, Process)> {
+                let children = parents.iter().filter(|(pid, of)| **of == parent && **pid != parent);
+                let opened = children.filter_map(|(pid, _)| {
+                    let process = open(*pid)?;
+                    Some((*pid, process.times()?.0, process))
+                });
+                opened.filter(|(_, start, _)| *start >= parent_start).collect()
+            };
+            let root = open(self.root)?;
+            let start = root.times()?.0;
+            let mut line = HashSet::from([self.root]);
+            let (mut last, mut children) = (root, below(self.root, start));
+            let mut started = Vec::new();
+            loop {
+                let shell = is_idle_shell(&last.arguments());
+                let only = if children.len() == 1 { children.pop() } else { None };
+                let Some((pid, start, process)) = only.filter(|(pid, ..)| line.insert(*pid)) else {
+                    if shell {
+                        started = children;
+                    }
+                    break;
+                };
+                children = below(pid, start);
+                if shell {
+                    started = vec![(pid, start, open(pid)?)];
+                }
+                last = process;
+            }
+            started.sort_by_key(|(_, start, _)| std::cmp::Reverse(*start));
+            self.windowed.retain(|(pid, start), _| started.iter().any(|(other, at, _)| (other, at) == (pid, start)));
+            started.into_iter().find_map(|(pid, start, process)| {
+                let windowed = *self.windowed.entry((pid, start)).or_insert_with(|| process.file().is_some_and(|file| has_windows(&file)));
+                let name = if windowed { None } else { command_name(&process.arguments()) };
+                name.map(|name| Command { process: (pid, start), name })
+            })
+        }
     }
 
     #[cfg(test)]
@@ -865,6 +969,13 @@ mod windows {
             let line = me.command_line().expect("line");
             assert!(line.contains("rustyshell"), "{line}");
             assert!(me.times().is_some_and(|(start, _)| start > 0));
+        }
+
+        #[test]
+        fn programs_with_windows_are_told_from_those_for_a_console() {
+            let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("the system's folder")).join("System32");
+            assert!(has_windows(&system.join("mspaint.exe")) || has_windows(&system.join("write.exe")) || has_windows(&system.join("taskmgr.exe")));
+            assert!(!has_windows(&system.join("ping.exe")) && !has_windows(&system.join("missing.exe")));
         }
 
         #[test]

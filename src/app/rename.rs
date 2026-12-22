@@ -109,7 +109,7 @@ impl App {
                     let tab = tabs.get_mut(tab);
                     tab.name = (!name.is_empty()).then(|| name.to_owned());
                     // The channel calls the terminal by its new name from now on.
-                    self.hub.rename(id, tab.label());
+                    self.hub.rename(id, tab.link_label());
                 }
             }
         }

@@ -76,6 +76,8 @@ To make a group, right-click a workspace and choose **Move to group → New grou
 
 Double-click a workspace, group, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks or to move a workspace to another group. Dropped on a group's name it goes to the end of the group, and on **Ungrouped** it leaves its group. If every workspace is in a group, use the **Workspaces** title instead. You can leave empty slots between workspaces; the `−` on an empty slot removes it.
 
+A terminal without a name of its own is called by what goes on there: the title its program sets, or the command that runs. After a command that took a while its name stays, dimmed, until the next one.
+
 The mark next to a terminal shows its status:
 
 | Mark | Meaning |

@@ -450,3 +450,43 @@ fn only_a_screen_with_new_text_counts_as_work() {
     listener.screen_changed(&screen, true);
     assert!(matches!(events.try_recv(), Ok(TerminalEvent::Activity { busy: true, .. })));
 }
+
+/// Types a command that ends by itself into a real shell, and waits until both are told.
+fn a_command_is_told(program: &str, args: &[&str], typed: &str, name: &str) {
+    let (sender, mut events) = unbounded();
+    let launch = Launch { program: Some((program.to_owned(), args.iter().map(|arg| (*arg).to_owned()).collect())), directory: None, env: Vec::new() };
+    let terminal = Terminal::spawn(1, launch, sender).expect("spawn shell");
+    let mut told = |wanted: Option<&str>| {
+        let started = Instant::now();
+        loop {
+            match events.try_recv() {
+                Ok(TerminalEvent::Command { command, .. }) if command.as_deref() == wanted => return,
+                Ok(TerminalEvent::Command { command, .. }) => panic!("{program} runs {command:?}, not {wanted:?}"),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+            assert!(started.elapsed() < Duration::from_secs(40), "{program}: nothing told of {wanted:?} in:\n{}", screen_text(&terminal));
+        }
+    };
+    terminal.input(format!("{typed}\r").into_bytes());
+    told(Some(name));
+    told(None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_shell_tells_the_command_it_runs() {
+    a_command_is_told("bash", &["--norc", "--noprofile", "-i"], "sleep 4 | cat", "sleep 4");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_command_prompt_tells_the_command_it_runs() {
+    a_command_is_told("cmd.exe", &[], "ping -n 8 localhost", "ping -n 8 localhost");
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_tells_the_command_it_runs() {
+    a_command_is_told("powershell.exe", &["-NoLogo", "-NoProfile"], "ping -n 8 localhost", "PING -n 8 localhost");
+}

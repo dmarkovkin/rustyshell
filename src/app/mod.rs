@@ -38,6 +38,7 @@ mod slots;
 mod style;
 mod subscriptions;
 mod terminal_events;
+mod tab_name;
 mod tile_view;
 mod top_bar;
 mod update;
@@ -77,6 +78,8 @@ pub struct Tab {
     title: String,
     /// What the user called it, which the program cannot change.
     name: Option<String>,
+    /// What it runs, for a name when the title gives none.
+    commands: tab_name::Commands,
     /// The program's name, such as `zsh` or `ssh`, for the top bar.
     shell: String,
     /// The code `ssh` failed with. Its tab stays with what it printed until the user closes it.
@@ -99,6 +102,31 @@ pub(crate) fn numbered(label: &str, id: TerminalId) -> String {
 
 impl Tab {
     fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or_else(|| self.own_label().0)
+    }
+
+    /// What it is called by itself, and whether that is a command which has ended.
+    fn own_label(&self) -> (&str, bool) {
+        let shell = self.title == self.shell || tab_name::is_shell(&self.title);
+        let folder = tab_name::is_folder(&self.title);
+        if !shell && !folder {
+            return (&self.title, false);
+        }
+        match (self.commands.running(), self.commands.last()) {
+            (Some(running), _) => (running, false),
+            (None, Some(last)) if shell => (last, true),
+            _ => (&self.title, false),
+        }
+    }
+
+    /// Whether it is called by a command that has ended.
+    fn is_past(&self) -> bool {
+        self.name.is_none() && self.own_label().1
+    }
+
+    /// The name other terminals of a link channel see: never a command, whose words may hold
+    /// what is not for them, and which is another one a minute later.
+    fn link_label(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.title)
     }
 

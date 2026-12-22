@@ -60,3 +60,36 @@ fn a_named_tab_keeps_its_name_until_it_is_cleared() {
     assert_eq!(title(&app), "vim", "an empty name gives the program's title back");
     assert_eq!(app.title(), "rustyshell", "the window keeps its own name");
 }
+
+#[test]
+fn a_terminal_is_called_by_what_goes_on_there() {
+    let mut app = app("cat");
+    let id = app.active_tabs().expect("tabs").active().id;
+    let title = |app: &mut App, title: &str| {
+        let event = alacritty_terminal::event::Event::Title(title.to_owned());
+        let _ = app.update(Message::Terminal(TerminalEvent::Emulator { id, event }));
+    };
+    let command = |app: &mut App, command: Option<&str>| {
+        let _ = app.update(Message::Terminal(TerminalEvent::Command { id, command: command.map(str::to_owned) }));
+    };
+    let label = |app: &App| app.active_tabs().expect("tabs").active().label().to_owned();
+    title(&mut app, r"C:\WINDOWS\SYSTEM32\cmd.exe");
+    assert_eq!(label(&app), "cmd");
+    command(&mut app, Some("npm run dev"));
+    assert_eq!(label(&app), "npm run dev");
+    assert!(ui(&app).find("npm run dev").is_ok());
+    title(&mut app, "Claude Code");
+    assert_eq!(label(&app), "Claude Code", "a program that names itself knows best");
+    title(&mut app, "~/project");
+    assert_eq!(label(&app), "npm run dev", "a folder says less than a command");
+    app.active_tabs_mut().expect("tabs").active_mut().commands.began(Duration::from_secs(60));
+    command(&mut app, None);
+    assert_eq!(label(&app), "~/project", "and more than one that has ended");
+    title(&mut app, r"Administrator: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let tab = app.active_tabs().expect("tabs").active();
+    assert_eq!((tab.label(), tab.is_past()), ("npm run dev", true));
+    assert_eq!(tab.link_label(), "PowerShell", "linked terminals are not told commands");
+    app.active_tabs_mut().expect("tabs").active_mut().name = Some("server".to_owned());
+    assert_eq!(label(&app), "server");
+    assert!(!app.active_tabs().expect("tabs").active().is_past());
+}
