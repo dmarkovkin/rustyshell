@@ -383,11 +383,11 @@ fn output_in_a_hidden_tab_marks_it_until_it_is_shown() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(tab(&app, second).0, Status::Unseen);
-    assert_eq!(app.workspaces[0].status(), Status::Unseen);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Unseen));
     assert_eq!(tab(&app, first).0, Status::Idle);
     let _ = app.update(Message::FocusTab(second));
     assert_eq!(tab(&app, second).0, Status::Idle);
-    assert_eq!(app.workspaces[0].status(), Status::Idle);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Idle));
 }
 
 fn exited(id: u64) -> TerminalEvent {
@@ -402,7 +402,7 @@ fn the_workspace_stays_open_after_its_last_program_exits() {
     assert!(app.active_tabs().is_none());
     assert_eq!(app.title(), "rustyshell");
     apply(&mut app, |ui| {
-        ui.click("open terminal").expect("open button");
+        ui.click("Open terminal").expect("open button");
     });
     assert_eq!(app.active_tabs().expect("tabs").iter().count(), 1);
 }
@@ -463,7 +463,7 @@ fn a_bookmark_with_a_missing_key_says_so_instead_of_connecting() {
     let key = std::env::temp_dir().join("rusty-ui-no-such-key");
     as_bookmark(&mut app, Some(key));
     apply(&mut app, |ui| {
-        ui.click("connect").expect("connect button");
+        ui.click("Connect").expect("connect button");
     });
     assert!(app.active_tabs().is_none());
     assert!(app.workspaces[0].error.as_deref().is_some_and(|error| error.contains("rusty-ui-no-such-key")));
@@ -520,7 +520,8 @@ fn clicking_the_terminal_gives_the_keyboard_back_from_the_form() {
     settle(&mut app);
     let _ = app.update(Message::StartAddWorkspace);
     apply(&mut app, |ui| {
-        ui.point_at(cell_center(2, 2));
+        // Beside the form's window, which covers the middle.
+        ui.point_at(cell_center(72, 2));
         ui.simulate([press(Button::Left), release(Button::Left)]);
     });
     let messages = collect(&app, |ui| {
@@ -618,11 +619,11 @@ fn closing_with_open_terminals_asks_first() {
     assert!(!app.keyboard_is_free(), "the question owns the keyboard");
     let messages = collect(&app, |ui| {
         ui.find("1 terminal is open.").expect("the question names the terminals");
-        ui.click("close").expect("close button");
+        ui.click("Close").expect("close button");
     });
     assert!(matches!(messages.as_slice(), [Message::Window(WindowMessage::ConfirmClose)]), "{messages:?}");
     apply(&mut app, |ui| {
-        ui.click("cancel").expect("cancel button");
+        ui.click("Cancel").expect("cancel button");
     });
     assert!(!app.window.confirming_close);
     assert_eq!(app.active_tabs().expect("tabs").iter().count(), 1, "the terminal stays");

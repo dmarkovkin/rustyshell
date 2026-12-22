@@ -5,9 +5,8 @@ use iced::{Alignment, Color, Element, Font, Length};
 
 use super::Message;
 use super::links::{Candidate, LinkMessage};
-use super::modal::modal;
-use super::icons::{Icon, row_button};
-use super::style::{self, ACCENT, BRIGHT, ERROR, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, YELLOW};
+use super::modal::{choice, error, footer, heading, hint, main_with_care, modal, named, parts, quiet, title};
+use super::style::{self, ACCENT, BRIGHT, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, YELLOW};
 use crate::look::Shade;
 use crate::link::{Approval, MemberView, Reach, Rights};
 
@@ -26,11 +25,6 @@ pub fn link_color(color: u8) -> Shade {
 
 fn send(message: LinkMessage) -> Message {
     Message::Link(message)
-}
-
-fn choice<'a>(label: String, chosen: bool, message: LinkMessage) -> Element<'a, Message> {
-    let label = text(label).size(SMALL_TEXT_SIZE).color(if chosen { BRIGHT } else { MUTED });
-    button(label).padding([4, 10]).style(style::choice(chosen)).on_press(send(message)).into()
 }
 
 /// What these links open up, in plain words: `me` with each of its peers.
@@ -60,11 +54,11 @@ fn warnings(me: &MemberView, peers: &[MemberView]) -> Vec<&'static str> {
 }
 
 fn candidate_line(candidate: &Candidate) -> Element<'static, Message> {
-    let mark = if candidate.linked { "linked" } else { "link" };
+    let mark = if candidate.linked { "Linked" } else { "Link" };
     let color = candidate.color.map_or(Color::TRANSPARENT, |color| link_color(color).into());
     let label = row![
         style::dot(color),
-        container(text(candidate.label.clone()).size(TEXT_SIZE).font(Font::MONOSPACE).color(if candidate.linked { BRIGHT } else { TEXT }))
+        container(text(candidate.label.clone()).size(TEXT_SIZE).color(if candidate.linked { BRIGHT } else { TEXT }))
             .width(Length::Fill),
         text(candidate.workspace.clone()).size(SMALL_TEXT_SIZE).color(FAINT),
         container(text(mark).size(SMALL_TEXT_SIZE).color(if candidate.linked { BRIGHT } else { MUTED })).width(60).align_right(60),
@@ -85,42 +79,43 @@ pub struct LinkState<'a> {
     pub error: Option<&'a str>,
 }
 
+/// What linked terminals may do, as the window names it.
+fn rights_label(rights: Rights) -> &'static str {
+    match rights {
+        Rights::Read => "Read",
+        Rights::Ask => "Type after approval",
+        Rights::Type => "Type",
+    }
+}
+
 pub fn link_dialog(state: LinkState<'_>) -> Element<'_, Message> {
-    let close = row_button(Icon::Close, MUTED, Message::Escape);
-    let own = state.me.as_ref().map_or(Color::TRANSPARENT, |me| link_color(me.color).into());
-    let title = row![
-        style::dot(own),
-        text("Link").size(TEXT_SIZE).color(TEXT),
-        container(text(state.name).size(TEXT_SIZE).color(FAINT)).width(Length::Fill),
-        close,
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-    let mut items = column![title].spacing(12);
+    let own = state.me.as_ref().map(|me| style::dot(link_color(me.color)));
+    let title = row![].push(own).push(title(format!("Link {}", state.name), "")).spacing(10).align_y(Alignment::Center);
+    let mut body = column![title];
     if state.candidates.is_empty() {
-        items = items.push(text("No other terminal is open.").size(SMALL_TEXT_SIZE).color(FAINT));
+        body = body.push(hint("No other terminal is open."));
     } else {
         let list = column(state.candidates.iter().map(candidate_line)).spacing(2);
-        items = items.push(column![
-            text("Linked terminals can read and type into each other. A link is not passed on.").size(SMALL_TEXT_SIZE).color(FAINT),
-            container(style::scroll(list)).max_height(LIST_HEIGHT).padding(4).style(style::card(PANEL, LINE)),
-        ].spacing(6));
+        let list = container(style::scroll(list)).max_height(LIST_HEIGHT).padding(4).style(style::card(PANEL, LINE));
+        body = body.push(column![hint("Linked terminals can read and type into each other. A link is not passed on."), list].spacing(6));
     }
-    if let Some(error) = state.error {
-        items = items.push(text(error).size(SMALL_TEXT_SIZE).color(ERROR));
+    if let Some(reason) = state.error {
+        body = body.push(error(reason));
     }
     if let Some(me) = &state.me {
-        let rights = row(Rights::ALL.iter().map(|rights| choice(rights.label().to_owned(), me.rights == *rights, LinkMessage::Rights(*rights)))).spacing(2);
-        items = items.push(column![text("Linked terminals may").size(SMALL_TEXT_SIZE).color(FAINT), style::segments(rights)].spacing(6));
+        let rights = Rights::ALL.iter().map(|rights| choice(rights_label(*rights), me.rights == *rights, send(LinkMessage::Rights(*rights))));
+        body = body.push(named("Linked terminals may", style::segments(row(rights).spacing(2))));
         for warning in warnings(me, &state.peers) {
-            items = items.push(text(warning).size(SMALL_TEXT_SIZE).color(YELLOW));
+            body = body.push(text(warning).size(SMALL_TEXT_SIZE).color(YELLOW));
         }
-        let journal = state.journal.iter().rev().take(JOURNAL_SHOWN).rev().map(|line| text(line.clone()).size(SMALL_TEXT_SIZE).color(MUTED).into());
-        items = items.push(column(journal).spacing(2));
+        if !state.journal.is_empty() {
+            let journal = state.journal.iter().rev().take(JOURNAL_SHOWN).rev().map(|line| text(line.clone()).size(SMALL_TEXT_SIZE).color(MUTED).into());
+            body = body.push(named("Journal", column(journal).spacing(2)));
+        }
     }
-    let hint = "Programs here reach linked terminals with `rustyshell-link`: list, read NAME, send NAME TEXT --enter, \
-                wait NAME, msg NAME TEXT, inbox.";
-    modal(items.push(text(hint).size(SMALL_TEXT_SIZE).color(FAINT)).into(), WIDTH)
+    let about = "Programs here reach linked terminals with `rustyshell-link`: list, read NAME, send NAME TEXT --enter, \
+                 wait NAME, msg NAME TEXT, inbox.";
+    modal(parts(body, footer(hint(about), row![])), WIDTH)
 }
 
 /// What approving does with the text's line breaks and the Enter after it.
@@ -134,23 +129,15 @@ fn approval_note(text: &str, enter: bool) -> &'static str {
 }
 
 pub fn approval_dialog(approval: &Approval, waiting: usize) -> Element<'_, Message> {
-    let title = text(format!("{} wants to type into {}", approval.from, approval.to)).size(TEXT_SIZE).color(BRIGHT);
     // The text scrolls inside the window, so its length never moves the buttons out of reach.
     let typed = text(crate::link::visible(&approval.text)).size(TEXT_SIZE).font(Font::MONOSPACE).color(TEXT).width(Length::Fill);
     let typed = container(style::scroll(typed)).max_height(APPROVAL_HEIGHT).padding(8).width(Length::Fill).style(style::card(PANEL, LINE));
-    let note = text(approval_note(&approval.text, approval.enter)).size(SMALL_TEXT_SIZE).color(MUTED);
-    let mut items = column![title, typed, note].spacing(10);
-    if waiting > 1 {
-        items = items.push(text(format!("{} more requests wait.", waiting - 1)).size(SMALL_TEXT_SIZE).color(FAINT));
-    }
+    let does = text(approval_note(&approval.text, approval.enter)).size(TEXT_SIZE).color(MUTED);
+    let body = column![heading(format!("{} wants to type into {}", approval.from, approval.to)), typed, does];
+    let waiting = if waiting > 1 { format!("{} more requests wait.", waiting - 1) } else { String::new() };
     let decide = |allow| send(LinkMessage::Decide { id: approval.id, allow });
-    let actions = row![
-        container(text("")).width(Length::Fill),
-        button(text("refuse").size(TEXT_SIZE)).padding([6, 14]).style(style::plain).on_press(decide(false)),
-        button(text("allow").size(TEXT_SIZE).color(ERROR)).padding([6, 14]).style(style::plain).on_press(decide(true)),
-    ]
-    .spacing(6);
-    modal(items.push(actions).into(), WIDTH)
+    let buttons = row![quiet("Refuse", decide(false)), main_with_care("Allow", decide(true))];
+    modal(parts(body, footer(hint(waiting), buttons)), WIDTH)
 }
 
 #[cfg(test)]

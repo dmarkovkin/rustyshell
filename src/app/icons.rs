@@ -1,7 +1,7 @@
 //! Small line icons, drawn so they stay sharp at any size.
 //!
-//! They are one set: each is drawn on the same grid with a line of the same weight on screen,
-//! whatever its size, and those inside a row of text share one size.
+//! They are one set: outlines on the same grid, with round ends and corners and a line of the
+//! same weight on screen, whatever their size. Those inside a row of text share one size.
 
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
@@ -40,7 +40,7 @@ pub enum Icon {
     /// A shell or a command for it.
     Prompt,
     /// How the window looks.
-    Contrast,
+    Colors,
     /// Claude Code.
     Spark,
     /// Asks whether to go on with what was pressed.
@@ -75,192 +75,214 @@ struct Drawing {
     color: Color,
 }
 
-fn line(builder: &mut canvas::path::Builder, from: (f32, f32), to: (f32, f32)) {
-    builder.move_to(Point::new(from.0, from.1));
-    builder.line_to(Point::new(to.0, to.1));
+type Builder = canvas::path::Builder;
+
+/// The radius of a corner, where a shape has one.
+const CORNER: f32 = 1.6;
+
+fn at((x, y): (f32, f32)) -> Point {
+    Point::new(x, y)
 }
 
-/// The shapes of an icon on a 16 by 16 grid.
+fn line(builder: &mut Builder, points: &[(f32, f32)]) {
+    builder.move_to(at(points[0]));
+    for point in &points[1..] {
+        builder.line_to(at(*point));
+    }
+}
+
+/// A line whose corners are round. It ends where it begins when `closed`.
+fn round(builder: &mut Builder, points: &[(f32, f32)], closed: bool) {
+    let count = points.len();
+    if closed {
+        // From the middle of a side, so the first corner is round too.
+        let ((ax, ay), (bx, by)) = (points[count - 1], points[0]);
+        builder.move_to(Point::new((ax + bx) / 2.0, (ay + by) / 2.0));
+        for index in 0..count {
+            builder.arc_to(at(points[index]), at(points[(index + 1) % count]), CORNER);
+        }
+        builder.close();
+    } else {
+        builder.move_to(at(points[0]));
+        for pair in points[1..].windows(2) {
+            builder.arc_to(at(pair[0]), at(pair[1]), CORNER);
+        }
+        builder.line_to(at(points[count - 1]));
+    }
+}
+
+fn circle(builder: &mut Builder, center: (f32, f32), radius: f32) {
+    builder.circle(at(center), radius);
+}
+
+fn arc(builder: &mut Builder, center: (f32, f32), radius: f32, from: f32, to: f32) {
+    builder.arc(canvas::path::Arc { center: at(center), radius, start_angle: Radians(from), end_angle: Radians(to) });
+}
+
+/// A wheel with six teeth, as one outline.
+fn cog(builder: &mut Builder) {
+    const TIP: (f32, f32) = (6.4, 0.23);
+    const ROOT: (f32, f32) = (4.7, 0.36);
+    let points: Vec<(f32, f32)> = (0..6)
+        .flat_map(|tooth| {
+            let middle = (tooth as f32 + 0.5) * std::f32::consts::FRAC_PI_3;
+            [(ROOT.0, -ROOT.1), (TIP.0, -TIP.1), TIP, ROOT].map(|(radius, turn)| {
+                let (sin, cos) = (middle + turn).sin_cos();
+                (8.0 + radius * cos, 8.0 + radius * sin)
+            })
+        })
+        .collect();
+    line(builder, &points);
+    builder.close();
+}
+
+/// The shapes of an icon on a 16 by 16 grid. All are outlines, with round ends and corners, and
+/// keep two units clear at the edges.
 fn shape(icon: Icon) -> Path {
-    Path::new(|builder| match icon {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+    Path::new(|b| match icon {
         Icon::Search => {
-            builder.circle(Point::new(6.8, 6.8), 4.6);
-            line(builder, (10.3, 10.3), (14.2, 14.2));
+            circle(b, (7.0, 7.0), 4.6);
+            line(b, &[(10.4, 10.4), (13.7, 13.7)]);
         }
         Icon::Refresh => {
-            builder.arc(canvas::path::Arc {
-                center: Point::new(8.0, 8.0),
-                radius: 5.4,
-                start_angle: Radians(-1.2),
-                end_angle: Radians(4.4),
-            });
-            line(builder, (10.3, 1.4), (10.6, 3.2));
-            line(builder, (10.6, 3.2), (8.7, 3.9));
+            arc(b, (8.0, 8.0), 5.6, 0.0, TAU - FRAC_PI_4);
+            b.line_to(Point::new(13.6, 5.7));
+            line(b, &[(13.6, 2.4), (13.6, 5.7), (10.3, 5.7)]);
         }
         Icon::Close => {
-            line(builder, (4.0, 4.0), (12.0, 12.0));
-            line(builder, (12.0, 4.0), (4.0, 12.0));
+            line(b, &[(4.0, 4.0), (12.0, 12.0)]);
+            line(b, &[(12.0, 4.0), (4.0, 12.0)]);
         }
         Icon::Pull => {
-            line(builder, (8.0, 2.0), (8.0, 11.0));
-            line(builder, (4.5, 7.5), (8.0, 11.0));
-            line(builder, (8.0, 11.0), (11.5, 7.5));
-            line(builder, (3.0, 14.0), (13.0, 14.0));
+            line(b, &[(8.0, 2.4), (8.0, 10.4)]);
+            line(b, &[(4.6, 7.0), (8.0, 10.4), (11.4, 7.0)]);
+            line(b, &[(2.9, 13.6), (13.1, 13.6)]);
         }
         Icon::Push => {
-            line(builder, (8.0, 12.0), (8.0, 3.0));
-            line(builder, (4.5, 6.5), (8.0, 3.0));
-            line(builder, (8.0, 3.0), (11.5, 6.5));
-            line(builder, (3.0, 14.0), (13.0, 14.0));
+            line(b, &[(8.0, 10.4), (8.0, 2.4)]);
+            line(b, &[(4.6, 5.8), (8.0, 2.4), (11.4, 5.8)]);
+            line(b, &[(2.9, 13.6), (13.1, 13.6)]);
         }
         Icon::Commit => {
-            builder.circle(Point::new(8.0, 8.0), 3.0);
-            line(builder, (1.0, 8.0), (5.0, 8.0));
-            line(builder, (11.0, 8.0), (15.0, 8.0));
+            circle(b, (8.0, 8.0), 2.7);
+            line(b, &[(1.9, 8.0), (5.3, 8.0)]);
+            line(b, &[(10.7, 8.0), (14.1, 8.0)]);
         }
         Icon::Key => {
-            builder.circle(Point::new(5.0, 8.0), 3.0);
-            line(builder, (8.0, 8.0), (15.0, 8.0));
-            line(builder, (12.5, 8.0), (12.5, 11.0));
-            line(builder, (14.5, 8.0), (14.5, 10.0));
+            circle(b, (5.2, 10.8), 2.9);
+            line(b, &[(7.3, 8.7), (13.4, 2.6)]);
+            line(b, &[(10.7, 5.3), (12.9, 7.5)]);
         }
         Icon::Branch => {
-            builder.circle(Point::new(4.5, 3.5), 1.7);
-            builder.circle(Point::new(4.5, 12.5), 1.7);
-            builder.circle(Point::new(11.5, 5.0), 1.7);
-            line(builder, (4.5, 5.2), (4.5, 10.8));
-            line(builder, (11.5, 6.7), (5.6, 11.2));
+            line(b, &[(4.2, 2.3), (4.2, 10.0)]);
+            circle(b, (4.2, 11.9), 1.9);
+            circle(b, (11.8, 4.2), 1.9);
+            b.move_to(Point::new(11.8, 6.1));
+            b.bezier_curve_to(Point::new(11.8, 9.3), Point::new(9.3, 11.9), Point::new(6.1, 11.9));
         }
         Icon::Plus => {
-            line(builder, (8.0, 3.0), (8.0, 13.0));
-            line(builder, (3.0, 8.0), (13.0, 8.0));
+            line(b, &[(8.0, 3.2), (8.0, 12.8)]);
+            line(b, &[(3.2, 8.0), (12.8, 8.0)]);
         }
+        Icon::Minus => line(b, &[(3.2, 8.0), (12.8, 8.0)]),
         Icon::Panel => {
-            builder.rectangle(Point::new(2.0, 3.0), iced::Size::new(12.0, 10.0));
-            line(builder, (9.5, 3.0), (9.5, 13.0));
+            round(b, &[(2.2, 2.8), (13.8, 2.8), (13.8, 13.2), (2.2, 13.2)], true);
+            line(b, &[(9.8, 2.8), (9.8, 13.2)]);
         }
         Icon::Sliders => {
-            line(builder, (2.5, 5.0), (13.5, 5.0));
-            line(builder, (2.5, 11.0), (13.5, 11.0));
-            builder.circle(Point::new(10.0, 5.0), 1.8);
-            builder.circle(Point::new(6.0, 11.0), 1.8);
+            circle(b, (10.2, 4.9), 1.9);
+            line(b, &[(2.4, 4.9), (8.3, 4.9)]);
+            line(b, &[(12.1, 4.9), (13.6, 4.9)]);
+            circle(b, (5.8, 11.1), 1.9);
+            line(b, &[(2.4, 11.1), (3.9, 11.1)]);
+            line(b, &[(7.7, 11.1), (13.6, 11.1)]);
         }
         Icon::Pencil => {
-            builder.move_to(Point::new(3.0, 13.0));
-            builder.line_to(Point::new(3.6, 10.2));
-            builder.line_to(Point::new(10.9, 2.9));
-            builder.line_to(Point::new(13.1, 5.1));
-            builder.line_to(Point::new(5.8, 12.4));
-            builder.close();
-            line(builder, (9.2, 4.6), (11.4, 6.8));
+            line(b, &[(2.6, 13.4), (3.4, 10.2), (10.9, 2.7), (13.3, 5.1), (5.8, 12.6)]);
+            b.close();
+            line(b, &[(9.0, 4.6), (11.4, 7.0)]);
         }
         Icon::Prompt => {
-            line(builder, (3.0, 4.5), (6.5, 8.0));
-            line(builder, (6.5, 8.0), (3.0, 11.5));
-            line(builder, (8.5, 12.0), (13.0, 12.0));
+            line(b, &[(3.0, 4.2), (6.8, 8.0), (3.0, 11.8)]);
+            line(b, &[(8.6, 12.2), (13.2, 12.2)]);
         }
-        Icon::Contrast => {
-            builder.circle(Point::new(8.0, 8.0), 5.6);
-            line(builder, (8.0, 2.4), (8.0, 13.6));
-            for (y, x) in [(4.6, 12.4), (7.0, 13.5), (9.4, 13.4), (11.8, 12.0)] {
-                line(builder, (8.0, y), (x, y));
+        Icon::Colors => {
+            // A palette: round, with the bite for the thumb at the lower right.
+            b.move_to(Point::new(8.0, 2.2));
+            b.bezier_curve_to(Point::new(4.8, 2.2), Point::new(2.2, 4.8), Point::new(2.2, 8.0));
+            b.bezier_curve_to(Point::new(2.2, 11.2), Point::new(4.8, 13.8), Point::new(8.0, 13.8));
+            b.bezier_curve_to(Point::new(9.3, 13.8), Point::new(9.7, 12.7), Point::new(9.3, 11.9));
+            b.bezier_curve_to(Point::new(8.8, 10.8), Point::new(9.5, 9.8), Point::new(10.7, 9.8));
+            b.line_to(Point::new(11.8, 9.8));
+            b.bezier_curve_to(Point::new(13.0, 9.8), Point::new(13.8, 8.9), Point::new(13.8, 7.7));
+            b.bezier_curve_to(Point::new(13.8, 4.6), Point::new(11.2, 2.2), Point::new(8.0, 2.2));
+            b.close();
+            for (x, y) in [(5.1, 8.3), (6.5, 5.3), (9.8, 5.3)] {
+                line(b, &[(x, y), (x + 0.05, y)]);
             }
         }
         Icon::Spark => {
             for step in 0..4 {
-                let (sin, cos) = (step as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                line(builder, (8.0 - 5.6 * cos, 8.0 - 5.6 * sin), (8.0 + 5.6 * cos, 8.0 + 5.6 * sin));
+                let (sin, cos) = (step as f32 * FRAC_PI_4).sin_cos();
+                line(b, &[(8.0 - 5.6 * cos, 8.0 - 5.6 * sin), (8.0 + 5.6 * cos, 8.0 + 5.6 * sin)]);
             }
         }
-        Icon::Minus => line(builder, (4.0, 8.0), (12.0, 8.0)),
         Icon::Question => {
-            builder.arc(canvas::path::Arc {
-                center: Point::new(8.0, 6.0),
-                radius: 2.7,
-                start_angle: Radians(-std::f32::consts::PI),
-                end_angle: Radians(0.9),
-            });
-            builder.line_to(Point::new(8.0, 9.8));
-            builder.line_to(Point::new(8.0, 10.6));
-            line(builder, (8.0, 13.2), (8.0, 13.3));
+            arc(b, (8.0, 5.9), 2.9, -PI, 0.9);
+            b.line_to(Point::new(8.0, 9.9));
+            line(b, &[(8.0, 13.2), (8.05, 13.2)]);
         }
-        Icon::Previous => {
-            line(builder, (10.0, 4.0), (6.0, 8.0));
-            line(builder, (6.0, 8.0), (10.0, 12.0));
-        }
-        Icon::Next => {
-            line(builder, (6.0, 4.0), (10.0, 8.0));
-            line(builder, (10.0, 8.0), (6.0, 12.0));
-        }
-        Icon::Down => {
-            line(builder, (4.0, 6.0), (8.0, 10.0));
-            line(builder, (8.0, 10.0), (12.0, 6.0));
-        }
-        Icon::Check => {
-            line(builder, (3.0, 8.5), (6.5, 12.0));
-            line(builder, (6.5, 12.0), (13.0, 4.5));
-        }
+        Icon::Previous => line(b, &[(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)]),
+        Icon::Next => line(b, &[(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)]),
+        Icon::Down => line(b, &[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)]),
+        Icon::Check => line(b, &[(3.0, 8.6), (6.4, 12.0), (13.0, 4.6)]),
         Icon::External => {
-            line(builder, (13.0, 9.0), (13.0, 13.5));
-            line(builder, (13.0, 13.5), (2.5, 13.5));
-            line(builder, (2.5, 13.5), (2.5, 3.0));
-            line(builder, (2.5, 3.0), (7.0, 3.0));
-            line(builder, (7.5, 8.5), (13.5, 2.5));
-            line(builder, (9.5, 2.5), (13.5, 2.5));
-            line(builder, (13.5, 2.5), (13.5, 6.5));
+            round(b, &[(7.0, 3.6), (2.6, 3.6), (2.6, 13.4), (12.4, 13.4), (12.4, 9.0)], false);
+            line(b, &[(7.4, 8.6), (13.5, 2.5)]);
+            line(b, &[(9.6, 2.5), (13.5, 2.5), (13.5, 6.4)]);
         }
         Icon::Folder => {
-            line(builder, (2.0, 4.0), (6.0, 4.0));
-            line(builder, (6.0, 4.0), (7.5, 5.5));
-            line(builder, (7.5, 5.5), (14.0, 5.5));
-            line(builder, (14.0, 5.5), (14.0, 13.0));
-            line(builder, (14.0, 13.0), (2.0, 13.0));
-            line(builder, (2.0, 13.0), (2.0, 4.0));
-            line(builder, (2.0, 7.5), (14.0, 7.5));
+            round(b, &[(2.2, 3.2), (6.3, 3.2), (7.8, 5.0), (13.8, 5.0), (13.8, 13.0), (2.2, 13.0)], true);
         }
         Icon::Code => {
-            line(builder, (5.5, 4.5), (2.0, 8.0));
-            line(builder, (2.0, 8.0), (5.5, 11.5));
-            line(builder, (10.5, 4.5), (14.0, 8.0));
-            line(builder, (14.0, 8.0), (10.5, 11.5));
-            line(builder, (9.0, 3.0), (7.0, 13.0));
+            line(b, &[(5.4, 4.4), (1.9, 8.0), (5.4, 11.6)]);
+            line(b, &[(10.6, 4.4), (14.1, 8.0), (10.6, 11.6)]);
+            line(b, &[(9.1, 3.2), (6.9, 12.8)]);
         }
         Icon::Cup => {
-            builder.rounded_rectangle(Point::new(2.5, 6.0), iced::Size::new(8.5, 7.5), 2.0.into());
-            builder.arc(canvas::path::Arc { center: Point::new(11.5, 9.5), radius: 2.0, start_angle: Radians(-1.6), end_angle: Radians(1.6) });
-            line(builder, (5.0, 2.0), (5.0, 4.0));
-            line(builder, (8.5, 2.0), (8.5, 4.0));
+            round(b, &[(2.6, 6.2), (11.0, 6.2), (11.0, 13.6), (2.6, 13.6)], true);
+            arc(b, (11.0, 9.4), 2.3, -FRAC_PI_2, FRAC_PI_2);
+            line(b, &[(5.2, 2.3), (5.2, 3.9)]);
+            line(b, &[(8.4, 2.3), (8.4, 3.9)]);
         }
         Icon::Link => {
-            builder.rounded_rectangle(Point::new(1.5, 5.5), iced::Size::new(7.5, 5.0), 2.5.into());
-            builder.rounded_rectangle(Point::new(7.0, 5.5), iced::Size::new(7.5, 5.0), 2.5.into());
+            arc(b, (5.1, 8.0), 3.1, FRAC_PI_2, PI + FRAC_PI_2);
+            b.line_to(Point::new(6.3, 4.9));
+            line(b, &[(5.1, 11.1), (6.3, 11.1)]);
+            arc(b, (10.9, 8.0), 3.1, -FRAC_PI_2, FRAC_PI_2);
+            b.line_to(Point::new(9.7, 11.1));
+            line(b, &[(10.9, 4.9), (9.7, 4.9)]);
+            line(b, &[(5.8, 8.0), (10.2, 8.0)]);
         }
         Icon::Gear => {
-            builder.circle(Point::new(8.0, 8.0), 2.3);
-            for step in 0..8 {
-                let angle = step as f32 * std::f32::consts::FRAC_PI_4;
-                let (sin, cos) = angle.sin_cos();
-                line(builder, (8.0 + 4.6 * cos, 8.0 + 4.6 * sin), (8.0 + 6.4 * cos, 8.0 + 6.4 * sin));
-            }
-            builder.circle(Point::new(8.0, 8.0), 4.6);
+            cog(b);
+            circle(b, (8.0, 8.0), 2.0);
         }
-        Icon::Minimize => line(builder, (3.5, 8.5), (12.5, 8.5)),
-        Icon::Maximize => builder.rectangle(Point::new(3.5, 3.5), iced::Size::new(9.0, 9.0)),
+        Icon::Minimize => line(b, &[(3.2, 8.0), (12.8, 8.0)]),
+        Icon::Maximize => round(b, &[(3.4, 3.4), (12.6, 3.4), (12.6, 12.6), (3.4, 12.6)], true),
         Icon::Restore => {
-            builder.rectangle(Point::new(3.0, 5.5), iced::Size::new(7.5, 7.5));
-            line(builder, (5.5, 5.5), (5.5, 3.0));
-            line(builder, (5.5, 3.0), (13.0, 3.0));
-            line(builder, (13.0, 3.0), (13.0, 10.5));
-            line(builder, (13.0, 10.5), (10.5, 10.5));
+            round(b, &[(2.8, 5.6), (10.4, 5.6), (10.4, 13.2), (2.8, 13.2)], true);
+            round(b, &[(5.8, 2.8), (13.2, 2.8), (13.2, 10.2)], false);
         }
         Icon::Shield => {
-            builder.move_to(Point::new(8.0, 1.8));
-            builder.line_to(Point::new(13.0, 3.8));
-            builder.line_to(Point::new(13.0, 8.0));
-            builder.quadratic_curve_to(Point::new(12.5, 12.5), Point::new(8.0, 14.4));
-            builder.quadratic_curve_to(Point::new(3.5, 12.5), Point::new(3.0, 8.0));
-            builder.line_to(Point::new(3.0, 3.8));
-            builder.close();
+            b.move_to(Point::new(8.0, 1.9));
+            b.line_to(Point::new(13.0, 3.8));
+            b.line_to(Point::new(13.0, 7.8));
+            b.bezier_curve_to(Point::new(13.0, 10.9), Point::new(11.0, 13.1), Point::new(8.0, 14.1));
+            b.bezier_curve_to(Point::new(5.0, 13.1), Point::new(3.0, 10.9), Point::new(3.0, 7.8));
+            b.line_to(Point::new(3.0, 3.8));
+            b.close();
         }
     })
 }
@@ -323,15 +345,6 @@ pub fn row_tool<'a>(kind: Icon, hint: &'a str, color: impl Into<Color>, message:
     container(tooltip(control, tip(text(hint)), tooltip::Position::Bottom).gap(4)).id(tool_id(hint)).into()
 }
 
-/// An icon button with a word, for actions that a picture alone would not explain.
-pub fn labeled_button<'a>(kind: Icon, label: &'a str, message: Option<Message>) -> Element<'a, Message> {
-    let color = if message.is_some() { MUTED } else { DIM };
-    let content = iced::widget::row![icon(kind, SMALL, color), iced::widget::text(label).size(12).color(color)]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-    button(content).padding([5, 8]).style(style::plain).on_press_maybe(message).into()
-}
-
 /// Finds a toolbar button, which has no text to find it by, through its hint.
 pub fn tool_id(hint: &str) -> Id {
     Id::from(format!("tool:{hint}"))
@@ -354,7 +367,19 @@ pub fn tip<'a>(hint: iced::widget::Text<'a>) -> Element<'a, Message> {
     container(hint.size(SMALL_TEXT_SIZE).color(TEXT)).padding([4, 8]).style(style::card(PANEL, SURFACE)).into()
 }
 
+/// A toolbar button with a number beside its icon, while there is something to count. It is
+/// found by its `name`, as the hint tells the number too.
+pub fn tool_counted<'a>(kind: Icon, name: &'a str, hint: String, count: usize, message: Message) -> Element<'a, Message> {
+    let number = (count > 0).then(|| text(count).size(SMALL_TEXT_SIZE).color(TEXT));
+    let content = iced::widget::row![icon(kind, SIZE, MUTED)].push(number).spacing(4).align_y(iced::Alignment::Center);
+    named_tool(content.height(SIZE).into(), text(hint), tool_id(name), message, false)
+}
+
 fn tool_with<'a>(kind: Icon, hint: iced::widget::Text<'a>, id: Id, message: Message, on: bool) -> Element<'a, Message> {
-    let control = button(icon(kind, SIZE, if on { ACCENT } else { MUTED })).padding(6).style(style::toggle(on)).on_press(message);
+    named_tool(icon(kind, SIZE, if on { ACCENT } else { MUTED }), hint, id, message, on)
+}
+
+fn named_tool<'a>(content: Element<'a, Message>, hint: iced::widget::Text<'a>, id: Id, message: Message, on: bool) -> Element<'a, Message> {
+    let control = button(content).padding(6).style(style::toggle(on)).on_press(message);
     container(tooltip(control, tip(hint), tooltip::Position::Bottom).gap(4)).id(id).into()
 }

@@ -7,8 +7,8 @@ use iced::window::{self, Direction};
 use iced::{Alignment, Element, Length, Task, mouse};
 
 use super::icons::{Icon, icon};
-use super::modal::modal;
-use super::style::{self, BRIGHT, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE};
+use super::modal::{footer, hint, main_with_care, modal, parts, quiet, title};
+use super::style::{self, MUTED, TEXT_SIZE};
 use super::{APP_NAME, App, Message};
 use crate::tabs::Tabs;
 
@@ -19,7 +19,7 @@ const CORNER: f32 = 14.0;
 const BUTTON_ICON: f32 = 14.0;
 const BUTTON_PADDING_X: f32 = 14.0;
 const CONTROLS_SPACING: f32 = 2.0;
-const DIALOG_WIDTH: f32 = 420.0;
+const DIALOG_WIDTH: f32 = 460.0;
 /// Finds the window's close button, which has no text to find it by.
 pub const CLOSE_WINDOW: &str = "window:close";
 
@@ -184,24 +184,14 @@ pub fn edges<'a>() -> Element<'a, Message> {
 
 /// Asks before the window closes with terminals open, as closing ends what runs in them.
 pub fn close_dialog<'a>(open: usize, working: usize) -> Element<'a, Message> {
-    let title = text(format!("Close {APP_NAME}?")).size(TEXT_SIZE).color(BRIGHT);
     let terminals = if open == 1 { "1 terminal is open".to_owned() } else { format!("{open} terminals are open") };
     let state = match working {
         0 => format!("{terminals}."),
         _ if open == 1 => format!("{terminals}, and it is working."),
         working => format!("{terminals}, {working} of them working."),
     };
-    let note = column![
-        text(state).size(TEXT_SIZE).color(MUTED),
-        text("Closing ends the programs that run in them.").size(TEXT_SIZE).color(MUTED),
-        text("Enter closes, Escape keeps the window.").size(SMALL_TEXT_SIZE).color(FAINT),
-    ]
-    .spacing(4);
-    let actions = row![
-        container(text("")).width(Length::Fill),
-        button(text("cancel").size(TEXT_SIZE)).padding([6, 14]).style(style::plain).on_press(Message::Escape),
-        button(text("close").size(TEXT_SIZE).color(ERROR)).padding([6, 14]).style(style::plain).on_press(send(WindowMessage::ConfirmClose)),
-    ]
-    .spacing(6);
-    modal(column![title, note, actions].spacing(12).into(), DIALOG_WIDTH)
+    let words = |words| text(words).size(TEXT_SIZE).color(MUTED);
+    let state = column![words(state), words("Closing ends the programs that run in them.".to_owned())].spacing(4);
+    let buttons = row![quiet("Cancel", Message::Escape), main_with_care("Close", send(WindowMessage::ConfirmClose))];
+    modal(parts(column![title(format!("Close {APP_NAME}?"), ""), state], footer(hint("Enter closes, Escape keeps the window."), buttons)), DIALOG_WIDTH)
 }

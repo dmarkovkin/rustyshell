@@ -6,8 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use iced::widget::{Space, button, column, container, hover, mouse_area, row, text};
-use iced::advanced::widget::Id;
-use iced::{Alignment, Color, Element, Length, Task, mouse};
+use iced::{Alignment, Color, Element, Length, mouse};
 
 use super::icons::{Icon, SMALL, icon, row_button, row_tool, tool};
 use super::level_menu::{Place, Popup};
@@ -15,17 +14,14 @@ use super::link_view::link_color;
 use super::links::LinkMessage;
 use super::marks::{self, mark};
 use super::popover::popover;
-use super::sidebar_forms::{add_form, ssh_form};
 use super::style::{self, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, Status, TEXT, TEXT_SIZE, isolation_color};
-use super::reveal::reveal;
 use super::rename::{RenameTarget, Renaming, rename_field, renamable};
 use super::slots::{SlotDrag, SlotMessage, send};
 use super::top_bar::{SEMIBOLD, distance};
 use super::usage_view::{keep_awake, usage_line};
-use super::{AddForm, Message, SshForm, Tab, Workspace};
+use super::{Message, Tab, Workspace};
 use crate::look::Shade;
 use crate::graph::age;
-use crate::sandbox::Isolation;
 use crate::terminal::TerminalId;
 
 pub const SIDEBAR_WIDTH: f32 = 284.0;
@@ -39,6 +35,9 @@ const MARGIN: f32 = 8.0;
 const ARROW_WIDTH: f32 = 22.0;
 /// The space between a mark and the name it belongs to.
 const MARK_GAP: f32 = 9.0;
+/// The space around the picture in the shield's button.
+const SHIELD_INSET: f32 = 5.0;
+const ARROW_INSET: f32 = 5.5;
 const LINE_GAP: f32 = 2.0;
 /// The columns at the end of a line. What shows there at rest and what the cursor brings each
 /// have one of their own, so nothing moves or changes under the cursor.
@@ -49,8 +48,6 @@ const GROUP_GAP: f32 = 8.0;
 /// So many waiting terminals are pointed out on top; the rest show in the tree.
 const NOTICES: usize = 3;
 const WORKSPACES: &str = "Workspaces";
-const LIST: &str = "sidebar-list";
-const SSH_FORM: &str = "sidebar-ssh-form";
 pub const SETTINGS: &str = "Settings";
 pub const NEW_TAB: &str = "New terminal  Ctrl+Shift+T";
 /// Names the button that closes a terminal, which has no text to find it by.
@@ -141,31 +138,48 @@ fn workspace_row<'a>(workspace: &'a Workspace, look: Look, state: &SidebarState<
     let renaming = state.renaming.filter(|renaming| renaming.target == RenameTarget::Workspace(id));
     // A workspace whose terminals are listed is selected through one of them.
     let selected = look.active && !look.open;
-    let arrow = container(icon(if look.open { Icon::Down } else { Icon::Next }, 11.0, FAINT)).center_x(ARROW_WIDTH);
+    let arrow = icon(if look.open { Icon::Down } else { Icon::Next }, 11.0, FAINT);
+    let mut label = row![].align_y(Alignment::Center).height(ROW_HEIGHT);
+    label = if record.ssh.is_some() {
+        label.push(container(arrow).center_x(ARROW_WIDTH))
+    } else {
+        // The shield always shows, as a button in its place. Its picture is in line with the
+        // marks of the terminals, so the arrow gives the button's edge some room.
+        let color = isolation_color(record.isolation);
+        let shield = match look.grip {
+            Grip::None => row_tool(Icon::Shield, LEVEL, color, Message::ToggleLevelMenu(id, Place::Sidebar)),
+            _ => container(icon(Icon::Shield, SMALL, color)).padding(SHIELD_INSET).into(),
+        };
+        let arrow = container(arrow).width(ARROW_WIDTH - SHIELD_INSET).padding(iced::Padding { left: ARROW_INSET, ..iced::Padding::ZERO });
+        label.push(arrow).push(shield).push(Space::new().width(MARK_GAP - SHIELD_INSET))
+    };
     let title: Element<'a, Message> = match renaming {
         Some(renaming) => rename_field(renaming),
         None => {
-            let name = line_text(record.name.as_str(), TEXT_SIZE, if look.active { BRIGHT } else { TEXT }).font(SEMIBOLD);
+            let color = match (look.active, &workspace.tabs) {
+                (true, _) => BRIGHT,
+                (false, Some(_)) => TEXT,
+                // Nothing runs there.
+                (false, None) => MUTED,
+            };
+            let name = line_text(record.name.as_str(), TEXT_SIZE, color).font(SEMIBOLD);
             let title = row![name, detail(workspace)].spacing(8).align_y(Alignment::Center);
             let title: Element<'a, Message> = container(title).clip(true).width(Length::Fill).into();
             // As a handle to drag, the line is not renamed.
             if look.grip == Grip::None { renamable(title, Message::SelectWorkspace(id), RenameTarget::Workspace(id)) } else { title }
         }
     };
-    let mut label = row![arrow].align_y(Alignment::Center).height(ROW_HEIGHT);
-    let mut groups: Vec<u8> = Vec::new();
+    label = label.push(container(title).width(Length::Fill));
+    let mut marks = row![].spacing(6).align_y(Alignment::Center);
     if !look.open {
         // The colors of the groups its hidden terminals are linked in.
-        groups = workspace.tabs.iter().flat_map(|tabs| tabs.iter()).filter_map(|tab| state.linked.get(&tab.id).copied()).collect();
+        let mut groups: Vec<u8> = workspace.tabs.iter().flat_map(|tabs| tabs.iter()).filter_map(|tab| state.linked.get(&tab.id).copied()).collect();
         groups.sort_unstable();
         groups.dedup();
-        // In line with the marks of the terminals listed elsewhere, and clear of the buttons.
-        label = label.push(mark(workspace.status(), marks::SIZE)).push(Space::new().width(MARK_GAP));
+        marks = marks.extend(groups.into_iter().map(|group| style::dot(link_color(group)))).push(workspace.status().map(|status| mark(status, marks::SIZE)));
     }
-    let shield = (record.ssh.is_none() && record.isolation != Isolation::Full).then(|| icon(Icon::Shield, SMALL, isolation_color(record.isolation)));
     let question = look.confirming.then(|| icon(Icon::Question, SMALL, ERROR));
-    let links = row(groups.into_iter().map(|group| style::dot(link_color(group)))).spacing(4);
-    label = label.push(container(title).width(Length::Fill)).push(container(links).padding([0, 4])).push(columns([shield, None, question], ROW_HEIGHT));
+    label = label.push(container(marks).padding([0, 4])).push(columns([None, question], ROW_HEIGHT));
 
     if look.grip != Grip::None {
         // A handle looks like the line it stands for, so Shift held for a capital letter
@@ -182,10 +196,8 @@ fn workspace_row<'a>(workspace: &'a Workspace, look: Look, state: &SidebarState<
     if renaming.is_some() {
         return base.into();
     }
-    let level = record.ssh.is_none().then(|| row_tool(Icon::Shield, LEVEL, isolation_color(record.isolation), Message::ToggleLevelMenu(id, Place::Sidebar)));
     let (kind, color) = if look.confirming { (Icon::Question, ERROR) } else { (Icon::Minus, MUTED) };
     let buttons = [
-        level,
         Some(row_tool(Icon::Plus, NEW_TAB, MUTED, Message::NewTabIn(id))),
         Some(row_tool(kind, REMOVE, color, Message::RemoveWorkspace(id))),
     ];
@@ -205,7 +217,7 @@ fn note<'a>(tab: &Tab) -> Option<iced::widget::Text<'a>> {
         Status::Busy => Some(line_text(since(), SMALL_TEXT_SIZE, FAINT)),
         Status::Waiting => Some(line_text(format!("waiting {}", since()), SMALL_TEXT_SIZE, style::WAITING)),
         Status::Unseen => Some(line_text("new output", SMALL_TEXT_SIZE, FAINT)),
-        Status::Idle | Status::Stopped => None,
+        Status::Idle => None,
     }
 }
 
@@ -267,10 +279,6 @@ pub struct SidebarState<'a> {
     pub confirming_removal: Option<u64>,
     /// What the shield of a workspace's line has open.
     pub popup: Option<Popup<'a>>,
-    pub add_form: Option<&'a AddForm>,
-    pub ssh_form: Option<&'a SshForm>,
-    /// The key folders the SSH form lists besides `~/.ssh`.
-    pub ssh_key_folders: &'a [std::path::PathBuf],
     pub renaming: Option<&'a Renaming>,
     /// Shift is held, so workspaces can be dragged to other slots.
     pub shift: bool,
@@ -376,29 +384,18 @@ fn footer<'a>(state: &SidebarState<'a>) -> Element<'a, Message> {
 
 pub fn sidebar<'a>(workspaces: &'a [Workspace], state: &SidebarState<'a>, width: f32) -> Element<'a, Message> {
     let add = tool(Icon::Plus, "Add a folder", Message::StartAddWorkspace, false);
-    let mut fixed = column![heading(text(WORKSPACES).size(TEXT_SIZE + 1.0).color(BRIGHT).font(SEMIBOLD), add, HEADING_HEIGHT)];
-    // The form stays clear of the list, which may be scrolled anywhere.
-    if let Some(form) = state.add_form {
-        fixed = fixed.push(add_form(form));
-    }
-    fixed = fixed.push(waiting(workspaces, state.shown));
+    let fixed = column![heading(text(WORKSPACES).size(TEXT_SIZE + 1.0).color(BRIGHT).font(SEMIBOLD), add, HEADING_HEIGHT)].push(waiting(workspaces, state.shown));
 
     let add = tool(Icon::Plus, "Add an SSH bookmark", Message::StartAddSsh, false);
     let ssh = heading(text("SSH").size(SMALL_TEXT_SIZE).color(FAINT), add, ROW_HEIGHT);
-    let form = state.ssh_form.map(|form| container(ssh_form(form, state.ssh_key_folders)).id(SSH_FORM));
-    let bookmarks = column![ssh].push(form).push(section(workspaces, state, true)).spacing(LINE_GAP);
+    let bookmarks = column![ssh].push(section(workspaces, state, true)).spacing(LINE_GAP);
     let list = column![section(workspaces, state, false), bookmarks].spacing(GROUP_GAP);
-    container(column![fixed, style::scroll(list).id(LIST).height(Length::Fill), footer(state)])
+    container(column![fixed, style::scroll(list).height(Length::Fill), footer(state)])
         .width(width)
         .height(Length::Fill)
         .padding([0.0, MARGIN])
         .style(style::outline)
         .into()
-}
-
-/// Scrolls the list to the form that adds a bookmark, which opens below its heading.
-pub fn reveal_ssh_form() -> Task<Message> {
-    reveal(Id::new(LIST), Id::new(SSH_FORM), ROW_HEIGHT + LINE_GAP)
 }
 
 #[cfg(test)]

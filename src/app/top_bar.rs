@@ -12,7 +12,7 @@ use super::marks::{self, mark};
 use super::popover::popover;
 use super::shell_menu::{ShellItem, shell_menu};
 use super::sidebar::short_path;
-use super::style::{self, ACCENT, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, Status, TEXT_SIZE, level_color};
+use super::style::{self, ACCENT, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE, level_color};
 use super::window_frame::{WindowState, controls, drag_area};
 use super::{Message, Workspace};
 use crate::look::Shade;
@@ -58,8 +58,7 @@ fn title<'a>(state: BarState<'a>) -> Element<'a, Message> {
     let mut line = row![].spacing(8).align_y(Alignment::Center);
     let tab = state.workspace.and_then(|workspace| workspace.tabs.as_ref()).map(Tabs::active);
     if let Some(workspace) = state.workspace {
-        let status = tab.map_or(Status::Stopped, super::Tab::status);
-        line = line.push(mark(status, marks::SIZE)).push(plain_text(workspace.record.name.as_str(), TEXT_SIZE, if tab.is_some() { MUTED } else { BRIGHT }));
+        line = line.push(tab.map(|tab| mark(tab.status(), marks::SIZE))).push(plain_text(workspace.record.name.as_str(), TEXT_SIZE, if tab.is_some() { MUTED } else { BRIGHT }));
     }
     if let Some(tab) = tab {
         line = line.push(plain_text("/", TEXT_SIZE, FAINT)).push(plain_text(tab.label(), TEXT_SIZE, BRIGHT).font(SEMIBOLD));
@@ -100,7 +99,7 @@ fn new_terminal<'a>(workspace: &Workspace, shells: Option<&'a [ShellItem]>) -> E
 fn level<'a>(workspace: &'a Workspace, popup: Option<Popup<'a>>) -> Element<'a, Message> {
     let record = &workspace.record;
     let remote = record.ssh.is_some();
-    let label = if remote { "remote" } else { record.isolation.label() };
+    let label = if remote { "Remote" } else { record.isolation.label() };
     let mut content = row![icon(Icon::Shield, SMALL, level_color(record.isolation, remote)), text(label).size(SMALL_TEXT_SIZE)].spacing(6).align_y(Alignment::Center);
     if !remote {
         content = content.push(icon(Icon::Down, 10.0, MUTED));

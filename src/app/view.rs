@@ -1,17 +1,19 @@
 //! What the window shows: the sidebar with every terminal on the left, and a card on the right
 //! with the top bar, the shown terminal and the file panel beside it.
 
-use iced::widget::{button, center, column, container, row, stack, text};
+use iced::widget::{center, column, container, row, stack, text};
 use iced::{Alignment, Element, Length};
 
+use super::add_dialogs::{ssh_dialog, workspace_dialog};
 use super::commands_view::commands_dialog;
 use super::env_dialog::env_dialog;
-use super::file_panel::file_panel;
+use super::file_panel::{PanelState, file_panel};
 use super::git_dialogs::{branch_dialog, commit_dialog, keys_dialog};
 use super::pane_frame::{HAIRLINE, PaneFrame};
 use super::level_menu::{Place, Popup};
 use super::link_view::{LinkState, approval_dialog, link_dialog};
 use super::settings_view::{Current, settings_dialog};
+use super::modal::side;
 use super::sidebar::{SidebarState, sidebar};
 use super::resize::{Divider, handle};
 use super::style::{self, ERROR, MUTED, TEXT_SIZE};
@@ -60,13 +62,12 @@ impl App {
             return center(text("Add a folder to start.").size(TEXT_SIZE).color(MUTED)).into();
         };
         let record = &workspace.record;
-        let label = if record.ssh.is_some() { "connect" } else { "open terminal" };
-        let open = button(text(label).size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(Message::NewTab);
+        let label = if record.ssh.is_some() { "Connect" } else { "Open terminal" };
+        let open = side(label, Message::NewTab);
         let place = record.ssh.as_ref().map_or_else(|| record.directory.display().to_string(), SshBookmark::label);
         let mut lines = column![text(place).size(TEXT_SIZE).color(MUTED), open].spacing(8).align_x(Alignment::Center);
         if record.ssh.is_none() {
-            let env = button(text("environment").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(Message::OpenEnvDialog);
-            lines = lines.push(env);
+            lines = lines.push(side("Environment", Message::OpenEnvDialog));
         }
         if let Some(error) = &workspace.error {
             // A long reason, such as one with a command to run, wraps rather than being cut.
@@ -77,8 +78,9 @@ impl App {
     }
 
     /// The terminal and, when open, the file panel, or how to start when no terminal runs. Also
-    /// the gap between the two, as the card's frame draws it.
-    fn workspace_content(&self) -> (Element<'_, Message>, Option<(f32, f32)>) {
+    /// the gap between the two, as the card's frame draws it. Menus drop while it is `free` of
+    /// dialogs.
+    fn workspace_content(&self, free: bool) -> (Element<'_, Message>, Option<(f32, f32)>) {
         let Some((workspace, tabs)) = self.active_workspace().and_then(|item| Some((item, item.tabs.as_ref()?))) else {
             return (filled(self.placeholder()), None);
         };
@@ -91,7 +93,8 @@ impl App {
         if !self.files_open || workspace.record.ssh.is_some() {
             return (terminal, None);
         }
-        let panel = container(filled(file_panel(workspace, &self.folder_programs, self.font, self.scale, &held))).width(self.files_width);
+        let state = PanelState { programs: &self.folder_programs, font: self.font, scale: self.scale, width: self.files_width, free };
+        let panel = container(filled(file_panel(workspace, state, &held))).width(self.files_width);
         let content = row![container(terminal).width(Length::Fill), handle(Divider::Files), panel];
         (content.into(), Some((PANE_INSET + self.files_width, GAP)))
     }
@@ -99,7 +102,7 @@ impl App {
     /// The card: its frame is only drawn where nothing else is, see [`PaneFrame`]. Menus drop
     /// from its bar while it is `free` of dialogs.
     fn card<'a>(&'a self, popup: Option<Popup<'a>>, free: bool) -> Element<'a, Message> {
-        let (body, gap) = self.workspace_content();
+        let (body, gap) = self.workspace_content(free);
         let bar = top_bar(BarState {
             workspace: self.active_workspace(),
             files_open: self.files_open,
@@ -149,8 +152,10 @@ impl App {
             Some(branch_dialog(workspace, dialog))
         } else if let Some((workspace, dialog)) = self.keys_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
             Some(keys_dialog(workspace, dialog))
+        } else if let Some(form) = &self.add_form {
+            Some(workspace_dialog(form))
         } else {
-            None
+            self.ssh_form.as_ref().map(|form| ssh_dialog(form, &self.ssh_key_folders))
         };
         // What drops from a button lies over everything, so it waits while a window is open.
         let free = dialog.is_none();
@@ -163,9 +168,6 @@ impl App {
                 shown: self.active_terminal().map(crate::terminal::Terminal::id),
                 confirming_removal: self.confirming_removal,
                 popup: beside(Place::Sidebar),
-                add_form: self.add_form.as_ref(),
-                ssh_form: self.ssh_form.as_ref(),
-                ssh_key_folders: &self.ssh_key_folders,
                 shift: self.shift_held,
                 drag: self.slot_drag,
                 renaming: self.renaming.as_ref(),

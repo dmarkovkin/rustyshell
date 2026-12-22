@@ -23,7 +23,7 @@ impl App {
             return Ok(launch);
         }
         if !Isolation::available().contains(&record.isolation) {
-            return Err("This system cannot run sandboxes. Choose full in the level menu.".to_owned());
+            return Err("This system cannot run sandboxes. Choose Full in the level menu.".to_owned());
         }
         let home = sandbox::real_home().ok_or("The home folder is not set.")?;
         let private_home = self.store.private_home(record.id, record.isolation);

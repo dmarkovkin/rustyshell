@@ -1,5 +1,6 @@
 //! Application state: workspaces, their tabs, and the messages that change them.
 
+mod add_dialogs;
 mod access;
 mod access_view;
 mod actions;
@@ -30,7 +31,6 @@ mod settings;
 mod settings_view;
 mod shell_menu;
 mod sidebar;
-mod sidebar_forms;
 mod slots;
 mod style;
 mod subscriptions;
@@ -145,14 +145,14 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    fn status(&self) -> Status {
-        match &self.tabs {
-            None => Status::Stopped,
-            Some(tabs) if tabs.iter().any(Tab::waits) => Status::Waiting,
-            Some(tabs) if tabs.iter().any(|tab| tab.busy) => Status::Busy,
-            Some(tabs) if tabs.iter().any(|tab| tab.status() == Status::Unseen) => Status::Unseen,
-            Some(_) => Status::Idle,
-        }
+    /// The most pressing state among its terminals, if any runs.
+    fn status(&self) -> Option<Status> {
+        self.tabs.as_ref().map(|tabs| match tabs {
+            tabs if tabs.iter().any(Tab::waits) => Status::Waiting,
+            tabs if tabs.iter().any(|tab| tab.busy) => Status::Busy,
+            tabs if tabs.iter().any(|tab| tab.status() == Status::Unseen) => Status::Unseen,
+            _ => Status::Idle,
+        })
     }
 }
 

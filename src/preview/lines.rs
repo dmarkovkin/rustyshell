@@ -25,6 +25,8 @@ use crate::terminal::raster::{Rasterizer, draw_rows};
 use crate::terminal::view::cell_size;
 
 pub const PADDING: f32 = 4.0;
+/// The space left of the text, which begins below that of the list over it.
+pub const TEXT_INSET: f32 = 12.0;
 pub const WHEEL_LINES: f32 = 3.0;
 pub const SCROLLBAR: Shade = Shade::new(0x585b70, 0x626a7a, 0xb4bac4);
 const MATCH_BACKGROUND: Shade = Shade::new(0x3c424d, 0x4a5160, 0xdbe0e8);
@@ -271,7 +273,7 @@ impl State {
     }
 
     fn prepare(&mut self, lines: &Arc<Vec<Line>>, size: Size) {
-        self.columns = (((size.width - 2.0 * PADDING) / self.cell.width).floor() as usize).max(1);
+        self.columns = (((size.width - TEXT_INSET - 2.0 * PADDING) / self.cell.width).floor() as usize).max(1);
         self.visible = (((size.height - 2.0 * PADDING) / self.cell.height).floor() as usize).max(1);
         let same_lines = self.source.as_ref().is_some_and(|(source, _)| Arc::ptr_eq(source, lines));
         let same_width = self.source.as_ref().is_some_and(|(_, columns)| *columns == self.columns);
@@ -316,7 +318,7 @@ impl State {
         let index = (self.offset + row as usize).min(self.rows.len().checked_sub(1)?);
         let visual = self.rows[index];
         let line = lines.get(visual.line)?;
-        let x = ((position.x - bounds.x - PADDING) / self.cell.width).max(0.0);
+        let x = ((position.x - bounds.x - TEXT_INSET) / self.cell.width).max(0.0);
         Some(selection::range_at(unit, line, visual.line, visual.start, row_end(&self.rows, index), x))
     }
 
@@ -468,7 +470,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_> {
                 Shown { lines: self.lines, rows: &state.rows, first: state.offset, count: state.visible, columns: state.columns, base: 0 };
             select_rows(&mut frame, shown, selection);
         }
-        let origin = Point::new(bounds.x + PADDING, bounds.y + PADDING);
+        let origin = Point::new(bounds.x + TEXT_INSET, bounds.y + PADDING);
         let shown = state.visible.min(state.rows.len());
         if let Some(raster) = state.raster.borrow_mut().as_mut() {
             draw_rows(renderer, raster, &frame, origin, state.columns, shown, state.scale, bounds);
@@ -621,7 +623,7 @@ mod tests {
             let renderer = Renderer::new(Font::MONOSPACE, 13.0.into());
             let node = view.layout(&mut self.tree, &renderer, &Limits::new(Size::ZERO, Size::new(400.0, 200.0)));
             let cell = cell_size(13.0, Font::MONOSPACE, 1.0);
-            let cursor = mouse::Cursor::Available(Point::new(PADDING + column * cell.width, PADDING + row * cell.height));
+            let cursor = mouse::Cursor::Available(Point::new(TEXT_INSET + column * cell.width, PADDING + row * cell.height));
             let mut messages = Vec::new();
             let mut shell = Shell::new(&mut messages);
             let bounds = node.bounds();

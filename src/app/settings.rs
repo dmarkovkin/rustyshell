@@ -46,7 +46,7 @@ impl Section {
 
     pub fn icon(self) -> Icon {
         match self {
-            Self::Appearance => Icon::Contrast,
+            Self::Appearance => Icon::Colors,
             Self::Shell => Icon::Prompt,
             Self::Sandboxes => Icon::Shield,
             Self::Editors => Icon::Code,

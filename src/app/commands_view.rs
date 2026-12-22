@@ -1,14 +1,14 @@
 //! Draws the search window: what was found, or the form that writes a command.
 
-use iced::widget::{Space, button, column, container, hover, row, text, text_input};
+use iced::widget::{button, column, container, hover, row, text, text_input};
 use iced::{Alignment, Element, Font, Length, Theme};
 
 use super::Message;
 use super::commands::{CommandMessage, Editor, Entry, Found, HEADING_HEIGHT, Palette, alias_input_id, line_id, list_id, query_input_id};
 use super::icons::{Icon, SMALL, icon, row_tool};
 use super::marks::{self, mark};
-use super::modal::modal_on_top;
-use super::style::{self, ACCENT, BRIGHT, ERROR, FAINT, LINE, MUTED, SMALL_TEXT_SIZE, SURFACE, TEXT_SIZE};
+use super::modal::{field, footer, hint, key, key_hint, main, modal, named, note, parts, quiet, title};
+use super::style::{self, ACCENT, BRIGHT, ERROR, FAINT, LINE, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE};
 use super::top_bar::SEMIBOLD;
 use crate::library::SavedCommand;
 use crate::look::Shade;
@@ -18,22 +18,11 @@ const LIST_HEIGHT: f32 = 360.0;
 const LINE_HEIGHT: f32 = 34.0;
 const TITLE_WIDTH: f32 = 170.0;
 const QUERY_SIZE: f32 = 15.0;
-const KEY_SIZE: f32 = 11.0;
 pub const EDIT: &str = "Edit command";
 pub const REMOVE: &str = "Remove command";
 
 fn send(message: CommandMessage) -> Message {
     Message::Commands(message)
-}
-
-/// A key as it is drawn on a keyboard.
-fn key<'a>(name: &'a str) -> Element<'a, Message> {
-    let word = text(name).size(KEY_SIZE).color(FAINT).wrapping(text::Wrapping::None);
-    container(word).padding([1, 6]).style(style::card(iced::Color::TRANSPARENT, SURFACE)).into()
-}
-
-fn key_hint<'a>(name: &'a str, does: &'a str) -> Element<'a, Message> {
-    row![key(name), text(does).size(SMALL_TEXT_SIZE).color(FAINT)].spacing(6).align_y(Alignment::Center).into()
 }
 
 /// Splits `words` around the first place `query` is found, whatever its case. Letters whose
@@ -81,6 +70,7 @@ fn line<'a>(palette: &Palette, found: &Found, position: usize) -> Element<'a, Me
     let selected = position == palette.selected;
     let picture = match (found.entry, found.status) {
         (Entry::Action(action), _) => icon(action.icon(), SMALL, MUTED),
+        (Entry::Workspace(_), _) => icon(Icon::Folder, SMALL, MUTED),
         (_, Some(status)) => mark(status, marks::SIZE),
         _ => icon(Icon::Prompt, SMALL, MUTED),
     };
@@ -133,36 +123,22 @@ fn query_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
     text_input::Style { background: iced::Color::TRANSPARENT.into(), border: iced::Border::default(), ..style::input(theme, status) }
 }
 
-fn footer<'a>(content: iced::widget::Row<'a, Message>) -> Element<'a, Message> {
-    container(content.align_y(Alignment::Center)).padding(iced::Padding { top: 8.0, bottom: 8.0, left: 18.0, right: 10.0 }).into()
-}
-
 fn editor_view(editor: &Editor) -> Element<'_, Message> {
-    let field = |placeholder, value, message: fn(String) -> CommandMessage| {
-        text_input(placeholder, value).size(TEXT_SIZE).padding(7).style(style::input).on_input(move |value| send(message(value)))
-    };
-    let title = if editor.former.is_some() { "Edit command" } else { "New command" };
-    let named = |name, field| column![text(name).size(SMALL_TEXT_SIZE).color(MUTED), field].spacing(5);
-    let mut body = column![
-        text(title).size(TEXT_SIZE).color(BRIGHT).font(SEMIBOLD),
-        named("Alias", field("one word", &editor.alias, CommandMessage::Alias).id(alias_input_id())),
-        named("Command", field("cargo test", &editor.command, CommandMessage::Command).font(Font::MONOSPACE)),
-    ]
-    .spacing(12)
-    .padding([16, 18]);
-    if let Some(error) = &editor.error {
-        body = body.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    let hint = text("The alias of another command replaces that one.").size(SMALL_TEXT_SIZE).color(FAINT);
-    let back = button(text("Back").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(send(CommandMessage::Back));
-    let save = button(text("Save").size(TEXT_SIZE)).padding([6, 14]).style(style::primary).on_press(send(CommandMessage::Save));
-    let buttons = row![container(hint).width(Length::Fill), back, save].spacing(6);
-    column![body, style::stripe(1.0, LINE), footer(buttons)].into()
+    let alias = field("one word", &editor.alias).id(alias_input_id()).on_input(|value| send(CommandMessage::Alias(value)));
+    let command = field("cargo test", &editor.command).font(Font::MONOSPACE).on_input(|value| send(CommandMessage::Command(value)));
+    let body = column![
+        title(if editor.former.is_some() { "Edit command" } else { "New command" }, ""),
+        named("Alias", alias),
+        named("Command", command),
+    ];
+    let note = note(editor.error.as_deref(), "The alias of another command replaces that one.");
+    let buttons = row![quiet("Back", send(CommandMessage::Back)), main("Save", send(CommandMessage::Save))];
+    parts(body, footer(note, buttons))
 }
 
 pub fn commands_dialog<'a>(palette: &'a Palette, library: &[SavedCommand], found: &[Found]) -> Element<'a, Message> {
     if let Some(editor) = &palette.editor {
-        return modal_on_top(editor_view(editor), WIDTH);
+        return modal(editor_view(editor), WIDTH);
     }
     let query = text_input("Find a command, a terminal or an action", &palette.query)
         .id(query_input_id())
@@ -180,12 +156,12 @@ pub fn commands_dialog<'a>(palette: &'a Palette, library: &[SavedCommand], found
     }
     hints = hints.push(key_hint("↑ ↓", "Choose"));
     if library.is_empty() {
-        hints = hints.push(text("Save the commands you use often.").size(SMALL_TEXT_SIZE).color(FAINT));
+        hints = hints.push(hint("Save the commands you use often."));
     }
     let new = row![icon(Icon::Plus, SMALL, style::TEXT), text("New command").size(SMALL_TEXT_SIZE)].spacing(6).align_y(Alignment::Center);
     let new = button(new).padding([6, 10]).style(style::raised).on_press(send(CommandMessage::New));
-    let bottom = footer(row![hints, Space::new().width(Length::Fill), new]);
-    modal_on_top(column![head, style::stripe(1.0, LINE), list(palette, found), style::stripe(1.0, LINE), bottom].into(), WIDTH)
+    let bottom = footer(hints.into(), row![new]);
+    modal(column![head, style::stripe(1.0, LINE), list(palette, found), style::stripe(1.0, LINE), bottom].into(), WIDTH)
 }
 
 #[cfg(test)]

@@ -57,9 +57,9 @@ impl Isolation {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Full => "full",
-            Self::Sandbox => "sandbox",
-            Self::Offline => "offline",
+            Self::Full => "Full",
+            Self::Sandbox => "Sandbox",
+            Self::Offline => "Offline",
         }
     }
 

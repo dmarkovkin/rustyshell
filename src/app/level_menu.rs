@@ -85,7 +85,7 @@ fn access_item(workspace: &Workspace) -> Element<'_, Message> {
     let access = &workspace.record.access;
     let mut reach = Vec::new();
     if access.docker {
-        reach.push("docker".to_owned());
+        reach.push("Docker".to_owned());
     }
     match access.writable.len() {
         0 => {}
@@ -93,7 +93,7 @@ fn access_item(workspace: &Workspace) -> Element<'_, Message> {
         count => reach.push(format!("{count} folders")),
     }
     let summary = if reach.is_empty() { "project only".to_owned() } else { reach.join(", ") };
-    let words = column![text("access…").size(TEXT_SIZE), text(summary).size(SMALL_TEXT_SIZE).color(FAINT)].spacing(1);
+    let words = column![text("Access…").size(TEXT_SIZE), text(summary).size(SMALL_TEXT_SIZE).color(FAINT)].spacing(1);
     let line = row![icon(Icon::Sliders, SMALL, style::MUTED), words].spacing(10).align_y(Alignment::Center);
     button(line)
         .padding([6, 10])

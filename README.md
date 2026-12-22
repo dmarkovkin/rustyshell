@@ -37,7 +37,7 @@ To open a specific program instead of your shell, use `rustyshell -e vim`.
 ## Getting started
 
 1. Click `+` next to **Workspaces** and choose a project folder.
-2. Choose an isolation level. `sandbox` is selected by default where sandboxes are available.
+2. Choose an isolation level. `Sandbox` is selected by default where sandboxes are available.
 3. Open more terminals with Ctrl+Shift+T or the `+` in the top bar. The arrow beside it opens one with another shell. Then show the project's files with Ctrl+Shift+E.
 
 Your workspaces and settings are saved between launches. Terminals keep running while you work in another workspace, and end when you quit.
@@ -68,7 +68,7 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 
 ## Workspaces and terminals
 
-The sidebar lists every open terminal under its workspace. Click one to switch to it. Point at a line to see its buttons: the shield sets the isolation level, `+` opens another terminal in the workspace, the chain links a terminal with others. The arrow before a workspace's name folds its terminals.
+The sidebar lists every open terminal under its workspace. Click one to switch to it. The shield before a workspace's name shows its isolation level and changes it. Point at a line to see its buttons: `+` opens another terminal in the workspace, the chain links a terminal with others. The arrow at the start of a workspace's line folds its terminals. The name of a workspace without terminals is dimmer.
 
 Double-click a workspace, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks. You can leave empty slots between them to form groups; the `−` on an empty slot removes it.
 
@@ -80,7 +80,6 @@ The mark next to a terminal shows its status:
 | Amber question mark | Claude Code is waiting for your answer |
 | Green dot | Finished, with output you haven't seen |
 | Gray ring | Idle |
-| Gray dash | Not running |
 
 Terminals that wait for your answer in the background are also pointed out at the top of the sidebar.
 
@@ -92,7 +91,7 @@ The buttons below the tree open the selected folder in your file manager or code
 
 ## Git
 
-If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The file panel lists the **Changes** with their diffs and shows the **History** as a graph. The buttons below them commit, pull, push, and switch or create branches. A click on the branch in the top bar opens the branches too.
+If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The file panel lists the **Changes** with their diffs and shows the **History** as a graph. The buttons at the top of the panel switch or create branches, pull, and push; the number beside the push button is how many commits wait to be pushed. The button at the bottom commits. A click on the branch in the top bar opens the branches too.
 
 In the commit window you choose which files to include. Git commands run in a new terminal, so you can see their output and answer their prompts. They use the workspace's isolation level.
 
@@ -126,20 +125,20 @@ Each workspace has an isolation level. Click the shield on its line, or the leve
 
 | Level | What its terminals can access |
 | --- | --- |
-| `full` | Everything your user account can |
-| `sandbox` | The project folder, a separate home folder, system files (read-only) and the network |
-| `offline` | The same as `sandbox`, without the network |
+| `Full` | Everything your user account can |
+| `Sandbox` | The project folder, a separate home folder, system files (read-only) and the network |
+| `Offline` | The same as `Sandbox`, without the network |
 
-All `sandbox` workspaces share one home folder, so you sign in to your tools once. This also means they can affect each other through it. Use `offline` for projects you don't trust: each one gets a home folder of its own.
+All `Sandbox` workspaces share one home folder, so you sign in to your tools once. This also means they can affect each other through it. Use `Offline` for projects you don't trust: each one gets a home folder of its own.
 
-**Requirements.** On Linux, sandboxes need `bubblewrap`, and the `sandbox` level needs kernel 6.12 or newer. On Windows, they need a version with support for Microsoft Execution Containers. If a sandbox can't start, rustyshell shows the reason and leaves the terminal closed.
+**Requirements.** On Linux, sandboxes need `bubblewrap`, and the `Sandbox` level needs kernel 6.12 or newer. On Windows, they need a version with support for Microsoft Execution Containers. If a sandbox can't start, rustyshell shows the reason and leaves the terminal closed.
 
 ### Giving a sandbox more access
 
 Choose `access…` in the same menu to set what a workspace can reach:
 
 - **Writable folders**: folders outside the project that the sandbox can change.
-- **Docker** (Linux, `sandbox` level): a filtered connection to your Docker. Containers can mount only the project and the writable folders, and the sandbox can manage only the containers it created.
+- **Docker** (Linux, `Sandbox` level): a filtered connection to your Docker. Containers can mount only the project and the writable folders, and the sandbox can manage only the containers it created.
 - **Local network** and **Localhost** (Windows): access to other machines on your network and to servers on your computer. Both are off by default.
 - **Blocked addresses** (Windows): addresses and ports the sandbox can't connect to, such as `10.0.0.0/8` or `tcp:25`.
 
@@ -148,7 +147,7 @@ To let every sandbox use tools from your home folder, add their folders under **
 ### What to keep in mind
 
 - Programs in a sandbox can read and change everything in the project folder, including any secrets there. Review their changes before running the code outside the sandbox.
-- On Linux, the `sandbox` level can reach services on `localhost` and your local network. A service that runs commands on request, such as a debugger port, is a way out of the sandbox. Use `offline` if this matters.
+- On Linux, the `Sandbox` level can reach services on `localhost` and your local network. A service that runs commands on request, such as a debugger port, is a way out of the sandbox. Use `Offline` if this matters.
 - Docker containers can create files in the project that belong to root. `docker build` uses a BuildKit channel that passes through unfiltered, and a build step may be able to use the host's network. To prevent that, set `"builder": {"entitlements": {"network-host": false}}` in `/etc/docker/daemon.json`.
 - Sandboxes share the system kernel with the rest of your computer, so a kernel vulnerability could let a program escape.
 

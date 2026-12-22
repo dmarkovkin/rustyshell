@@ -171,9 +171,9 @@ fn activity_in_a_hidden_tab_reaches_its_workspace() {
     let hidden = app.workspaces[0].tabs.as_ref().expect("tabs").active().id;
     let _ = app.update(Message::SelectWorkspace(2));
     app.handle_terminal_event(TerminalEvent::Activity { id: hidden, busy: true });
-    assert_eq!(app.workspaces[0].status(), super::super::style::Status::Busy);
+    assert_eq!(app.workspaces[0].status(), Some(super::super::style::Status::Busy));
     app.handle_terminal_event(TerminalEvent::Activity { id: hidden, busy: false });
-    assert_eq!(app.workspaces[0].status(), super::super::style::Status::Idle);
+    assert_eq!(app.workspaces[0].status(), Some(super::super::style::Status::Idle));
 }
 
 fn project() -> std::path::PathBuf {
@@ -328,7 +328,7 @@ fn choosing_a_level_in_the_menu_restarts_the_terminals() {
     let first = app.active_terminal().expect("terminal").id();
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply_and_run(&mut app, |ui| {
-        ui.click("offline").expect("menu item");
+        ui.click("Offline").expect("menu item");
     });
     assert_eq!(app.workspaces[0].record.isolation, Isolation::Offline, "{:?}", app.notice);
     assert_eq!(app.level_menu, None);
@@ -372,7 +372,7 @@ fn the_access_settings_open_where_the_menu_was() {
     for place in [Place::TopBar, Place::Sidebar] {
         let _ = app.update(Message::ToggleLevelMenu(1, place));
         apply(&mut app, |ui| {
-            ui.click("access…").expect("the access item");
+            ui.click("Access…").expect("the access item");
         });
         assert!(app.popup().is_some_and(|(_, at)| at == place));
         assert!(ui(&app).find("Docker").is_ok());
@@ -382,13 +382,15 @@ fn the_access_settings_open_where_the_menu_was() {
 }
 
 #[test]
-fn the_ssh_form_opens_among_the_bookmarks() {
+fn a_click_beside_the_window_that_adds_a_bookmark_closes_it() {
     let mut app = with_workspaces(&["one", "two"]);
     let _ = app.update(Message::StartAddSsh);
-    let mut view = ui(&app);
-    let heading = view.find("SSH").expect("heading").bounds();
-    let form = view.find("Passwords are never saved.").expect("form").bounds();
-    assert!(form.y > heading.y, "{heading:?} {form:?}");
+    assert!(ui(&app).find("Passwords are never saved.").is_ok());
+    apply(&mut app, |ui| {
+        ui.click("two").expect("a workspace beside the window");
+    });
+    assert!(app.ssh_form.is_none());
+    assert_eq!(app.active, Some(0), "the click does nothing else");
 }
 
 #[test]
@@ -413,9 +415,11 @@ fn a_new_workspace_is_sandboxed_unless_the_form_says_otherwise() {
 #[test]
 fn the_form_can_choose_another_level() {
     let mut app = with_workspaces(&["one"]);
+    // So the word is only in the form, and not in the top bar too.
+    app.workspaces[0].record.isolation = Isolation::Offline;
     let _ = app.update(Message::StartAddWorkspace);
     apply(&mut app, |ui| {
-        ui.click("full").expect("level button");
+        ui.click("Full").expect("level button");
     });
     let _ = app.update(Message::PathChanged(project().display().to_string()));
     let _ = app.update(Message::SubmitWorkspace);
@@ -441,7 +445,7 @@ fn sandboxes_are_refused_where_they_cannot_run() {
     }
     let mut app = with_project();
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
-    assert!(ui(&app).find("sandbox").is_err(), "the menu offers only what runs here");
+    assert!(ui(&app).find("Sandbox").is_err(), "the menu offers only what runs here");
     run(&mut app, Message::SetIsolation { workspace: 1, level: Isolation::Sandbox });
     assert!(app.workspaces[0].tabs.is_none(), "never falls back to an unisolated terminal");
     assert!(app.workspaces[0].error.as_deref().is_some_and(|error| error.contains("sandboxes")));
@@ -666,8 +670,8 @@ fn the_path_input_stays_put_while_suggestions_appear() {
     let place = |app: &App| {
         let mut view = ui(app);
         let input = view.find(iced::widget::Id::new("workspace-path")).expect("input").bounds();
-        let create = view.find("create").expect("create").bounds();
-        let cancel = view.find("cancel").expect("cancel").bounds();
+        let create = view.find("Create").expect("create").bounds();
+        let cancel = view.find("Cancel").expect("cancel").bounds();
         (input.y, create.y, cancel.y)
     };
     let before = place(&app);
@@ -787,7 +791,7 @@ fn a_folder_the_sandbox_does_not_show_is_pointed_out() {
     add_variable(&mut app, "PATH=$PATH:/usr/lib/rusty:/srv/rusty-hidden/bin");
     let hidden = crate::app::env_dialog::hidden_folders(&app.workspaces[0], &app.workspaces[0].record.env[0], &[]);
     assert_eq!(hidden, ["/srv/rusty-hidden/bin"]);
-    assert!(ui(&app).find("Not seen in the sandbox: /srv/rusty-hidden/bin. Share it in Settings under Read-only in sandboxes.").is_ok());
+    assert!(ui(&app).find("Not seen in the sandbox: /srv/rusty-hidden/bin. Share it in Settings, under Sandboxes.").is_ok());
     let shared = [std::path::PathBuf::from("/srv/rusty-hidden")];
     assert!(crate::app::env_dialog::hidden_folders(&app.workspaces[0], &app.workspaces[0].record.env[0], &shared).is_empty());
     app.workspaces[0].record.isolation = Isolation::Full;
@@ -881,7 +885,7 @@ fn a_stopped_workspace_can_still_edit_its_environment() {
     run(&mut app, Message::CloseTab(id));
     assert!(app.notice.is_none(), "{:?}", app.notice);
     apply(&mut app, |ui| {
-        ui.click("environment").expect("env button");
+        ui.click("Environment").expect("env button");
     });
     assert_eq!(app.env_dialog, Some(1));
 }
@@ -891,7 +895,7 @@ fn a_bookmark_has_no_environment() {
     let mut app = with_workspaces(&["one"]);
     add_bookmark(&mut app, "me@127.0.0.1:1");
     let mut view = ui(&app);
-    assert!(view.find(tool_id(ENVIRONMENT)).is_err() && view.find("environment").is_err());
+    assert!(view.find(tool_id(ENVIRONMENT)).is_err() && view.find("Environment").is_err());
 }
 
 #[test]
@@ -1006,6 +1010,28 @@ fn the_git_view_shows_actions_for_a_repository() {
     assert!(view.find(tool_id("Push")).is_ok());
     assert!(view.find(tool_id("Branches: switch or create")).is_ok());
     assert!(view.find(tool_id("SSH keys of the sandbox")).is_err(), "full access uses the real keys");
+}
+
+#[test]
+fn the_buttons_for_commits_lie_on_top_with_the_number_to_push() {
+    let mut app = with_repository(Isolation::Full);
+    let _ = app.update(Message::ToggleFiles);
+    app.workspaces[0].git = crate::git::parse_status("# branch.head trunk\n# branch.ab +17 -0\n");
+    let _ = app.update(Message::SetPanelMode(super::super::file_panel::PanelMode::Git));
+    for (width, beside) in [(440.0, true), (300.0, false)] {
+        app.files_width = width;
+        let mut view = ui(&app);
+        assert!(view.find("17").is_ok(), "the commits to push");
+        let views = view.find("History").expect("views").bounds();
+        let branches = view.find(tool_id("Branches: switch or create")).expect("branches").bounds();
+        let push = view.find(tool_id("Push")).expect("push").bounds();
+        let close = view.find(tool_id("Close  Ctrl+Shift+E")).expect("close").bounds();
+        if beside {
+            assert!(branches.x > views.x + views.width && push.x + push.width <= close.x, "{views:?} {branches:?} {push:?}");
+        } else {
+            assert!(branches.y > views.y + views.height, "a narrow panel has them on a line of their own");
+        }
+    }
 }
 
 /// Runs git in `root` and gives its output.
@@ -1417,11 +1443,11 @@ fn docker_reaches_a_sandbox_through_its_proxy_and_stops_with_it() {
     app.workspaces[0].record.isolation = Isolation::Sandbox;
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply(&mut app, |ui| {
-        ui.click("access…").expect("the access item under the levels");
+        ui.click("Access…").expect("the access item under the levels");
     });
     assert!(app.access_dialog.is_some());
     apply(&mut app, |ui| {
-        ui.click("on").expect("docker on");
+        ui.click("On").expect("docker on");
     });
     assert!(app.workspaces[0].record.access.docker);
     assert!(app.store.load().workspaces[0].access.docker, "saved");
@@ -1492,16 +1518,16 @@ fn access_changed_under_running_terminals_offers_their_restart() {
     let mut app = with_project();
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply_and_run(&mut app, |ui| {
-        ui.click("offline").expect("menu item");
+        ui.click("Offline").expect("menu item");
     });
     let first = app.active_terminal().expect("terminal").id();
     let _ = app.update(Message::Access(crate::app::access::AccessMessage::Open(1)));
-    assert!(ui(&app).find("restart terminals").is_err(), "nothing changed yet");
+    assert!(ui(&app).find("Restart terminals").is_err(), "nothing changed yet");
     let _ = app.update(Message::Access(crate::app::access::AccessMessage::Docker(true)));
     assert!(ui(&app).find("The terminals running now still have the access they started with.").is_ok());
 
     apply_and_run(&mut app, |ui| {
-        ui.click("restart terminals").expect("restart");
+        ui.click("Restart terminals").expect("restart");
     });
     assert!(app.access_dialog.is_none());
     assert_eq!(app.workspaces[0].record.isolation, Isolation::Offline, "the level stays");

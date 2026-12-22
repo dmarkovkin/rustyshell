@@ -54,6 +54,8 @@ pub const WAITING_SOFT: Shade = Shade::new(0x33291a, 0x3b3123, 0xfbe9cd);
 pub const ON_WAITING: Shade = Shade::new(0x241804, 0x241804, 0xffffff);
 /// The window's close button under the cursor.
 const CLOSE_HOVER: Shade = Shade::new(0xa03a40, 0xa03a40, 0xc42b35);
+/// The filled button that ends something, under the cursor.
+const ERROR_HOVER: Shade = Shade::new(0xf5a4a8, 0xf4a0a7, 0xc43e46);
 /// The filled button under the cursor.
 const ACCENT_HOVER: Shade = Shade::new(0x94c3f8, 0x8fc8f7, 0x2f6fd0);
 /// The notice of a waiting terminal under the cursor.
@@ -102,8 +104,6 @@ pub fn level_color(level: Isolation, remote: bool) -> Shade {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Status {
-    /// No terminal is running.
-    Stopped,
     Idle,
     /// Done, with output the user has not looked at: it came while the terminal was hidden.
     Unseen,
@@ -167,6 +167,14 @@ pub fn primary(_: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Hovered | button::Status::Pressed => flat(ACCENT_HOVER, ON_ACCENT),
         _ => flat(ACCENT, ON_ACCENT),
+    }
+}
+
+/// The same where it ends or opens up something.
+pub fn danger(_: &Theme, status: button::Status) -> button::Style {
+    match status {
+        button::Status::Hovered | button::Status::Pressed => flat(ERROR_HOVER, ON_ACCENT),
+        _ => flat(ERROR, ON_ACCENT),
     }
 }
 
@@ -331,6 +339,7 @@ mod tests {
             check("muted on raised", MUTED, RAISED, 4.5);
             check("muted on the notice", MUTED, WAITING_SOFT, 4.5);
             check("the filled button", ON_ACCENT, ACCENT, 4.5);
+            check("the filled button that ends something", ON_ACCENT, ERROR, 4.5);
             check("accent on its soft twin", ACCENT, ACCENT_SOFT, 4.5);
             check("faint on base", FAINT, BASE, 4.5);
             check("faint on window", FAINT, WINDOW, 4.5);

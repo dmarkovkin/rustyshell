@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use iced::widget::{Id, button, checkbox, column, container, row, text, text_input};
+use iced::widget::{Id, button, checkbox, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
-use super::icons::{Icon, labeled_button, row_button};
-use super::modal::modal;
-use super::style::{self, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
+use super::icons::Icon;
+use super::modal::{beside, error, field, footer, hint, main, modal, named, note, parts, quiet, side, side_with_icon, title};
+use super::style::{self, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
 use super::{Message, Workspace};
 use crate::changes::{Change, ChangeSet};
 use crate::git::Branch;
@@ -17,9 +17,12 @@ use crate::sandbox::Isolation;
 const COMMIT_WIDTH: f32 = 560.0;
 const KEYS_WIDTH: f32 = 660.0;
 const PUBLIC_KEY_PREVIEW: usize = 54;
+const CHECKBOX_SIZE: f32 = 14.0;
 /// The height of the commit window's file list before it scrolls.
 const FILES_HEIGHT: f32 = 220.0;
-const BRANCHES_WIDTH: f32 = 420.0;
+/// The height of the key list before it scrolls.
+const KEYS_HEIGHT: f32 = 240.0;
+const BRANCHES_WIDTH: f32 = 460.0;
 /// The height of the branch list before it scrolls.
 const BRANCHES_HEIGHT: f32 = 360.0;
 
@@ -87,45 +90,14 @@ pub struct KeysDialog {
     pub error: Option<String>,
 }
 
-fn title<'a>(label: &'a str, workspace: &'a Workspace) -> Element<'a, Message> {
-    let close = row_button(Icon::Close, MUTED, Message::Escape);
-    row![
-        text(label).size(TEXT_SIZE).color(TEXT),
-        container(text(workspace.record.name.as_str()).size(TEXT_SIZE).color(FAINT)).width(Length::Fill),
-        close,
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center)
-    .into()
-}
-
 pub fn commit_dialog<'a>(workspace: &'a Workspace, dialog: &'a CommitDialog) -> Element<'a, Message> {
-    let input = text_input("commit message", &dialog.message)
-        .id(commit_input_id())
-        .size(TEXT_SIZE)
-        .padding(6)
-        .style(style::input)
-        .on_input(Message::CommitMessageChanged)
-        .on_submit(Message::SubmitCommit);
+    let author = |name, value: &str, message: fn(String) -> Message| named(name, field("", value).on_input(message));
+    let authors = row![author("Author", &dialog.name, Message::CommitNameChanged), author("Email", &dialog.email, Message::CommitEmailChanged)].spacing(12);
+    let message = field("what changes and why", &dialog.message).id(commit_input_id()).on_input(Message::CommitMessageChanged).on_submit(Message::SubmitCommit);
+    let body = column![title("Commit", &workspace.record.name), authors, named("Message", message), files(dialog)];
     let hint = "Runs in a new tab of this workspace, so hooks run at its isolation level.";
-    let author = |placeholder, value: &'a str, message: fn(String) -> Message| {
-        text_input(placeholder, value).size(TEXT_SIZE).padding(6).style(style::input).on_input(message)
-    };
-    let authors = row![
-        author("author name", &dialog.name, Message::CommitNameChanged),
-        author("author email", &dialog.email, Message::CommitEmailChanged),
-    ]
-    .spacing(6);
-    let mut items = column![title("Commit", workspace), authors, input, files(dialog)].spacing(10);
-    if let Some(error) = &dialog.error {
-        items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    let actions = row![
-        container(text(hint).size(SMALL_TEXT_SIZE).color(FAINT)).width(Length::Fill),
-        labeled_button(Icon::Commit, "commit", Some(Message::SubmitCommit)),
-    ]
-    .align_y(Alignment::Center);
-    modal(items.push(actions).into(), COMMIT_WIDTH)
+    let buttons = row![quiet("Cancel", Message::Escape), main("Commit", Message::SubmitCommit)];
+    modal(parts(body, footer(note(dialog.error.as_deref(), hint), buttons)), COMMIT_WIDTH)
 }
 
 fn file_row(change: &Change, included: bool) -> Element<'_, Message> {
@@ -136,7 +108,7 @@ fn file_row(change: &Change, included: bool) -> Element<'_, Message> {
     };
     let toggle = Message::CommitToggleFile(change.path.clone());
     row![
-        checkbox(included).on_toggle(move |_| toggle.clone()),
+        checkbox(included).size(CHECKBOX_SIZE).on_toggle(move |_| toggle.clone()),
         text(change.letter().to_string()).size(SMALL_TEXT_SIZE).color(color),
         container(text(path).size(SMALL_TEXT_SIZE).color(if included { TEXT } else { FAINT }).wrapping(text::Wrapping::None))
             .clip(true)
@@ -150,13 +122,14 @@ fn file_row(change: &Change, included: bool) -> Element<'_, Message> {
 /// The files the commit takes, each with a box to leave it out.
 fn files(dialog: &CommitDialog) -> Element<'_, Message> {
     let set = match &dialog.changes {
-        None => return text("Reading the changes…").size(SMALL_TEXT_SIZE).color(FAINT).into(),
-        Some(Err(error)) => return text(error.as_str()).size(SMALL_TEXT_SIZE).color(FAINT).into(),
-        Some(Ok(set)) if set.total == 0 => return text("No changes.").size(SMALL_TEXT_SIZE).color(FAINT).into(),
+        None => return hint("Reading the changes…"),
+        Some(Err(reason)) => return error(reason.as_str()),
+        Some(Ok(set)) if set.total == 0 => return hint("No changes."),
         Some(Ok(set)) => set,
     };
     let chosen = set.total - dialog.excluded.len();
     let all = checkbox(dialog.excluded.is_empty())
+        .size(CHECKBOX_SIZE)
         .label(format!("{chosen} of {} files", set.total))
         .text_size(SMALL_TEXT_SIZE)
         .on_toggle(|_| Message::CommitToggleAll);
@@ -164,7 +137,7 @@ fn files(dialog: &CommitDialog) -> Element<'_, Message> {
     let mut items = column![all, container(style::scroll(list)).max_height(FILES_HEIGHT)].spacing(6);
     if set.total > set.changes.len() {
         let rest = format!("and {} more, committed too", set.total - set.changes.len());
-        items = items.push(text(rest).size(SMALL_TEXT_SIZE).color(FAINT));
+        items = items.push(hint(rest));
     }
     items.into()
 }
@@ -185,29 +158,18 @@ fn branch_row<'a>(branch: &'a Branch, current: bool) -> Element<'a, Message> {
 pub fn branch_dialog<'a>(workspace: &'a Workspace, dialog: &'a BranchDialog) -> Element<'a, Message> {
     let current = workspace.git.as_ref().map(|status| status.branch.as_str());
     let list: Element<'_, Message> = match &dialog.branches {
-        None => text("Reading the branches…").size(SMALL_TEXT_SIZE).color(FAINT).into(),
-        Some(Err(error)) => text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR).into(),
-        Some(Ok(branches)) if branches.is_empty() => text("No branches yet.").size(SMALL_TEXT_SIZE).color(FAINT).into(),
+        None => hint("Reading the branches…"),
+        Some(Err(reason)) => error(reason.as_str()),
+        Some(Ok(branches)) if branches.is_empty() => hint("No branches yet."),
         Some(Ok(branches)) => {
             let rows = branches.iter().map(|branch| branch_row(branch, !branch.remote && current == Some(branch.name.as_str())));
             container(style::scroll(column(rows).spacing(2))).max_height(BRANCHES_HEIGHT).into()
         }
     };
-    let input = text_input("new branch", &dialog.new_name)
-        .id(new_branch_input_id())
-        .size(TEXT_SIZE)
-        .padding(6)
-        .style(style::input)
-        .on_input(Message::NewBranchChanged)
-        .on_submit(Message::CreateBranch);
-    let create = row![input, labeled_button(Icon::Plus, "create", Some(Message::CreateBranch))].spacing(6).align_y(Alignment::Center);
-    let mut items = column![title("Branches", workspace), create].spacing(10);
-    if let Some(error) = &dialog.error {
-        items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
+    let input = field("new branch", &dialog.new_name).id(new_branch_input_id()).on_input(Message::NewBranchChanged).on_submit(Message::CreateBranch);
     let hint = "Creates at the current commit, or switches, in a new tab of this workspace. A remote branch becomes a local one.";
-    let items = items.push(list).push(text(hint).size(SMALL_TEXT_SIZE).color(FAINT));
-    modal(items.into(), BRANCHES_WIDTH)
+    let body = column![title("Branches", &workspace.record.name), beside(input, [side("Create", Message::CreateBranch)]), list];
+    modal(parts(body, footer(note(dialog.error.as_deref(), hint), row![])), BRANCHES_WIDTH)
 }
 
 fn key_row(key: &KeyInfo) -> Element<'_, Message> {
@@ -223,9 +185,9 @@ fn key_row(key: &KeyInfo) -> Element<'_, Message> {
     .align_y(Alignment::Center);
     if let Some(public) = &key.public {
         line = line.push(
-            button(text("copy").size(SMALL_TEXT_SIZE))
-                .padding([3, 8])
-                .style(style::plain)
+            button(text("Copy").size(SMALL_TEXT_SIZE))
+                .padding([4, 10])
+                .style(style::raised)
                 .on_press(Message::CopyText(public.clone())),
         );
     }
@@ -238,26 +200,21 @@ pub fn keys_dialog<'a>(workspace: &'a Workspace, dialog: &'a KeysDialog) -> Elem
         Isolation::Sandbox => "Keys for git and ssh in sandboxes. All sandbox workspaces share them.",
         Isolation::Offline => "Keys for this offline workspace. Without network they serve local tools only.",
     };
-    let mut items = column![title("SSH keys", workspace), text(explanation).size(SMALL_TEXT_SIZE).color(MUTED)].spacing(10);
+    let mut body = column![title("SSH keys", &workspace.record.name), text(explanation).size(TEXT_SIZE).color(MUTED)];
+    let mut advice = "";
     if workspace.record.isolation != Isolation::Full {
         let list: Element<'_, Message> = if dialog.keys.is_empty() {
-            text("No keys yet.").size(SMALL_TEXT_SIZE).color(FAINT).into()
+            hint("No keys yet.")
         } else {
-            style::scroll(column(dialog.keys.iter().map(key_row)).spacing(4)).into()
+            container(style::scroll(column(dialog.keys.iter().map(key_row)).spacing(4))).max_height(KEYS_HEIGHT).into()
         };
-        items = items.push(list).push(
-            row![
-                labeled_button(Icon::Key, "new key", Some(Message::GenerateKey)),
-                labeled_button(Icon::Key, "import key file", Some(Message::BrowseKey)),
-            ]
-            .spacing(6),
-        );
-        let advice = "A key read by a sandbox is readable by every program there. Prefer a read-only \
-                      deploy key: pulling works, and a stolen key cannot push.";
-        items = items.push(text(advice).size(SMALL_TEXT_SIZE).color(FAINT));
+        let add = row![
+            side_with_icon(Icon::Key, "New key", Message::GenerateKey),
+            side_with_icon(Icon::Folder, "Import a key file…", Message::BrowseKey),
+        ];
+        body = body.push(list).push(add.spacing(6));
+        advice = "A key read by a sandbox is readable by every program there. Prefer a read-only \
+                  deploy key: pulling works, and a stolen key cannot push.";
     }
-    if let Some(error) = &dialog.error {
-        items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    modal(items.into(), KEYS_WIDTH)
+    modal(parts(body, footer(note(dialog.error.as_deref(), advice), row![])), KEYS_WIDTH)
 }

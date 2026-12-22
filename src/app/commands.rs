@@ -132,7 +132,7 @@ impl App {
                 }));
             } else {
                 let detail = record.ssh.as_ref().map_or_else(|| short_path(&record.directory), |bookmark| format!("SSH, {}", SshBookmark::label(bookmark)));
-                terminals.push(Found { entry: Entry::Workspace(record.id), title: record.name.clone(), detail, status: Some(Status::Stopped) });
+                terminals.push(Found { entry: Entry::Workspace(record.id), title: record.name.clone(), detail, status: None });
             }
         }
         let place = self.active_workspace().map_or("", |workspace| workspace.record.name.as_str());

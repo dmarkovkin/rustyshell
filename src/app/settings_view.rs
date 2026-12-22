@@ -3,15 +3,14 @@
 use std::path::{Path, PathBuf};
 
 use iced::border::Radius;
-use iced::widget::{Column, button, column, container, pick_list, row, space, text, text_input};
+use iced::widget::{Column, button, column, container, pick_list, row, space, text};
 use iced::{Alignment, Border, Element, Font, Length};
 
 use super::Message;
 use super::icons::{Icon, icon, row_button};
-use super::modal::modal_edge_to_edge;
+use super::modal::{beside, choice, error, field, heading, hint, modal_in_the_middle, side, title};
 use super::settings::{Section, SettingsDialog, SettingsMessage};
-use super::style::{self, ACCENT, BASE, BRIGHT, CONTROL_RADIUS, DIM, ERROR, FAINT, GREEN, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, WINDOW, YELLOW};
-use super::top_bar::SEMIBOLD;
+use super::style::{self, ACCENT, BASE, BRIGHT, CONTROL_RADIUS, DIM, FAINT, GREEN, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, WINDOW, YELLOW};
 use crate::look::{Look, Shade, Theme};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::{self, ColorScheme};
@@ -45,12 +44,8 @@ fn send(message: SettingsMessage) -> Message {
     Message::Settings(message)
 }
 
-fn hint<'a>(words: &'a str) -> Element<'a, Message> {
-    text(words).size(SMALL_TEXT_SIZE).color(FAINT).into()
-}
-
 fn option<'a>(label: String, chosen: bool, message: SettingsMessage) -> Element<'a, Message> {
-    button(text(label).size(SMALL_TEXT_SIZE)).padding([4, 10]).style(style::choice(chosen)).on_press(send(message)).into()
+    choice(label, chosen, send(message))
 }
 
 /// A few choices of which one holds.
@@ -162,18 +157,14 @@ fn shell<'a>(dialog: &'a SettingsDialog, current: &Current<'_>) -> Column<'a, Me
     choices.extend(dialog.shells.iter().map(|shell| {
         option(shell.name.clone(), current.shell == Some(&shell.command), SettingsMessage::Shell(Some(shell.command.clone())))
     }));
-    let custom = text_input("program and arguments", &dialog.custom)
-        .size(TEXT_SIZE)
-        .padding(6)
+    let custom = field("program and arguments", &dialog.custom)
         .font(Font::MONOSPACE)
-        .style(style::input)
         .on_input(|value| send(SettingsMessage::Custom(value)))
         .on_submit(send(SettingsMessage::UseCustom));
-    let apply = button(text("use").size(TEXT_SIZE)).padding([6, 12]).style(style::raised).on_press(send(SettingsMessage::UseCustom));
     column![
         hint("New terminals start with it; open ones keep theirs. Pull and commit return to it."),
         style::segments(row(choices).spacing(2).wrap()),
-        row![custom, apply].spacing(4).align_y(Alignment::Center),
+        beside(custom, [side("Use", send(SettingsMessage::UseCustom))]),
     ]
     .spacing(10)
 }
@@ -187,20 +178,15 @@ fn path_row(path: &Path) -> Element<'_, Message> {
 
 fn sandboxes<'a>(dialog: &'a SettingsDialog, current: &Current<'a>) -> Column<'a, Message> {
     let list = column(current.read_only.iter().map(|path| path_row(path))).spacing(2);
-    let input = text_input("/opt/agent or ~/.local/bin/tool", &dialog.path)
-        .size(TEXT_SIZE)
-        .padding(6)
+    let input = field("/opt/agent or ~/.local/bin/tool", &dialog.path)
         .font(Font::MONOSPACE)
-        .style(style::input)
         .on_input(|value| send(SettingsMessage::Path(value)))
         .on_submit(send(SettingsMessage::AddPath));
-    let browse = button(text("…").size(TEXT_SIZE)).padding([6, 10]).style(style::raised).on_press(send(SettingsMessage::BrowsePath));
-    let add = button(text("add").size(TEXT_SIZE)).padding([6, 12]).style(style::raised).on_press(send(SettingsMessage::AddPath));
     column![
         text("Read-only folders").size(TEXT_SIZE).color(BRIGHT),
         hint("Every sandbox can read these, for tools installed in your home. Do not list credentials. New terminals see changes."),
         list,
-        row![input, browse, add].spacing(4).align_y(Alignment::Center),
+        beside(input, [side("Browse…", send(SettingsMessage::BrowsePath)), side("Add", send(SettingsMessage::AddPath))]),
     ]
     .spacing(8)
 }
@@ -216,21 +202,17 @@ fn editors<'a>(dialog: &'a SettingsDialog, current: &Current<'a>) -> Column<'a, 
         .align_y(Alignment::Center)
         .into()
     };
-    let input = text_input("Zed = zed", &dialog.program)
-        .size(TEXT_SIZE)
-        .padding(6)
+    let input = field("Zed = zed", &dialog.program)
         .font(Font::MONOSPACE)
-        .style(style::input)
         .on_input(|value| send(SettingsMessage::Program(value)))
         .on_submit(send(SettingsMessage::AddProgram));
-    let add = button(text("add").size(TEXT_SIZE)).padding([6, 12]).style(style::raised).on_press(send(SettingsMessage::AddProgram));
     column![
         hint(
             "The code icon of the file panel opens the folder clicked last, or the workspace's, in one of these: \
              name = program and arguments, the folder comes last. They run outside any sandbox.",
         ),
         column(current.folder_programs.iter().enumerate().map(line)).spacing(2),
-        row![input, add].spacing(4).align_y(Alignment::Center),
+        beside(input, [side("Add", send(SettingsMessage::AddProgram))]),
     ]
     .spacing(10)
 }
@@ -257,7 +239,7 @@ fn navigation<'a>(chosen: Section) -> Element<'a, Message> {
         let line = row![icon(section.icon(), 14.0, color), text(section.label()).size(TEXT_SIZE)].spacing(9).align_y(Alignment::Center);
         button(line).padding([7, 10]).width(Length::Fill).style(style::item(section == chosen)).on_press(send(SettingsMessage::Show(section))).into()
     };
-    let title = container(text("Settings").size(15).color(BRIGHT).font(SEMIBOLD)).padding(iced::Padding { left: 10.0, bottom: 10.0, ..iced::Padding::ZERO });
+    let title = container(heading("Settings")).padding(iced::Padding { left: 10.0, bottom: 10.0, ..iced::Padding::ZERO });
     let version = container(text(VERSION).size(SMALL_TEXT_SIZE).color(FAINT)).padding([0, 10]);
     let list = column![title, column(Section::shown().map(entry)).spacing(2), space().height(Length::Fill), version];
     // The window's round corners stay round.
@@ -271,8 +253,7 @@ fn navigation<'a>(chosen: Section) -> Element<'a, Message> {
 }
 
 pub fn settings_dialog<'a>(dialog: &'a SettingsDialog, current: Current<'a>) -> Element<'a, Message> {
-    let title = container(text(dialog.section.label()).size(15).color(BRIGHT).font(SEMIBOLD)).width(Length::Fill);
-    let title = row![title, row_button(Icon::Close, MUTED, Message::Escape)].align_y(Alignment::Center);
+    let title = title(dialog.section.label(), "");
     let body = match dialog.section {
         Section::Appearance => appearance(dialog, &current),
         Section::Shell => shell(dialog, &current),
@@ -281,11 +262,11 @@ pub fn settings_dialog<'a>(dialog: &'a SettingsDialog, current: Current<'a>) -> 
         Section::ClaudeCode => claude(&current),
     };
     let mut content = column![container(title).padding(iced::Padding { right: 12.0, ..iced::Padding::ZERO })].spacing(12);
-    if let Some(error) = &dialog.error {
-        content = content.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
+    if let Some(reason) = &dialog.error {
+        content = content.push(error(reason.as_str()));
     }
     let content = content.push(style::scroll(body.padding(iced::Padding { right: 16.0, bottom: 16.0, ..iced::Padding::ZERO })).height(Length::Fill));
     let content = container(content).width(Length::Fill).padding(iced::Padding { top: 14.0, left: 22.0, right: 6.0, bottom: 0.0 });
     let line = container(space()).width(1).height(Length::Fill).style(|_| container::background(LINE.color()));
-    modal_edge_to_edge(container(row![navigation(dialog.section), line, content]).height(HEIGHT).into(), WIDTH)
+    modal_in_the_middle(container(row![navigation(dialog.section), line, content]).height(HEIGHT).into(), WIDTH)
 }

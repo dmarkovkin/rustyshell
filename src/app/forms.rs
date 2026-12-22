@@ -8,7 +8,7 @@ use iced::widget::operation;
 use super::level_menu::{LevelMenu, Place};
 use super::file_panel::{Search, search_input_id};
 use super::env_dialog::env_input_id;
-use super::sidebar_forms::{path_input_id, ssh_input_id};
+use super::add_dialogs::{path_input_id, ssh_input_id};
 use super::{App, Message, Workspace};
 use crate::completion::complete;
 use crate::environment::{Variable, same_name};
@@ -110,6 +110,9 @@ impl App {
         self.link_dialog = None;
         self.link_error = None;
         self.window.confirming_close = false;
+        if let Some(panel) = self.active_panel_mut() {
+            panel.open_menu = false;
+        }
     }
 
     pub(super) fn start_add_workspace(&mut self) -> Task<Message> {
@@ -128,7 +131,7 @@ impl App {
         self.close_forms();
         let keys = ssh_keys(&self.ssh_key_folders);
         self.ssh_form = Some(SshForm { target: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None });
-        Task::batch([operation::focus(ssh_input_id()), super::sidebar::reveal_ssh_form()])
+        operation::focus(ssh_input_id())
     }
 
     /// Adds a folder whose keys the SSH form offers, from now on for every new bookmark.
@@ -291,7 +294,7 @@ impl App {
             && let Some(home) = home()
             && let Err(error) = check_project_folder(&directory, &home, &self.store.protected())
         {
-            form.error = Some(format!("{error} Choose full or another folder."));
+            form.error = Some(format!("{error} Choose Full or another folder."));
             return;
         }
         self.add_form = None;

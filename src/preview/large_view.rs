@@ -16,7 +16,7 @@ use iced::{Element, Event, Font, Length, Point, Rectangle, Renderer, Size, Theme
 
 use super::Line;
 use super::large::LargeFile;
-use super::lines::{MIN_THUMB, Marks, PADDING, SCROLLBAR, SCROLLBAR_WIDTH, Shown, VisualRow, WHEEL_LINES, build_frame, select_rows};
+use super::lines::{MIN_THUMB, Marks, PADDING, SCROLLBAR, SCROLLBAR_WIDTH, Shown, TEXT_INSET, VisualRow, WHEEL_LINES, build_frame, select_rows};
 use super::search::Match;
 use super::selection::{self, Held, Range, Selection, Unit};
 use crate::terminal::raster::{Rasterizer, draw_rows};
@@ -112,7 +112,7 @@ impl State {
         let lines = self.lines(file);
         let row = ((position.y - bounds.y - PADDING) / self.cell.height).floor().max(0.0) as usize;
         let row = row.min(lines.len().checked_sub(1)?);
-        let x = ((position.x - bounds.x - PADDING) / self.cell.width).max(0.0);
+        let x = ((position.x - bounds.x - TEXT_INSET) / self.cell.width).max(0.0);
         Some(selection::range_at(unit, &lines[row], self.offset + row, 0, None, x))
     }
 
@@ -182,7 +182,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LargeView<'_, Message> {
         }
         let node = layout::atomic(limits, Length::Fill, Length::Fill);
         let size = node.size();
-        state.columns = (((size.width - 2.0 * PADDING) / state.cell.width).floor() as usize).max(1);
+        state.columns = (((size.width - TEXT_INSET - 2.0 * PADDING) / state.cell.width).floor() as usize).max(1);
         state.visible = (((size.height - 2.0 * PADDING) / state.cell.height).floor() as usize).max(1);
         if let Some((token, line)) = self.reveal
             && state.revealed != Some(token)
@@ -288,7 +288,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LargeView<'_, Message> {
             let shown = Shown { lines: &lines, rows: &rows, first: 0, count: rows.len(), columns: state.columns, base: state.offset };
             select_rows(&mut frame, shown, selection);
         }
-        let origin = Point::new(bounds.x + PADDING, bounds.y + PADDING);
+        let origin = Point::new(bounds.x + TEXT_INSET, bounds.y + PADDING);
         if let Some(raster) = state.raster.borrow_mut().as_mut() {
             draw_rows(renderer, raster, &frame, origin, state.columns, rows.len(), state.scale, bounds);
         }

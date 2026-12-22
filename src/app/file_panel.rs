@@ -3,12 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{Id, button, center, column, container, image, row, text, text_input};
+use iced::widget::{Id, Row, button, center, column, container, image, row, text, text_input};
 use iced::{Alignment, Element, Font, Length};
 
 use super::graph_view::{graph_view, scope_controls};
-use super::icons::{Icon, SMALL, icon, icon_button, tool, tool_id, tool_owned};
+use super::icons::{Icon, SMALL, icon, icon_button, tool, tool_counted, tool_id, tool_owned};
 use super::list_view::{ListView, PADDING, ROW_HEIGHT};
+use super::modal::choice;
+use super::popover::popover;
 use super::style::{self, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT_SIZE};
 use super::{Message, Workspace};
 use crate::changes::{ChangeSet, list_rows};
@@ -18,7 +20,7 @@ use crate::opener::FolderProgram;
 use crate::preview::{Line, ListRow};
 use crate::preview::large::LargeFile;
 use crate::preview::large_view::LargeView;
-use crate::preview::lines::{LinesView, Marks};
+use crate::preview::lines::{LinesView, Marks, TEXT_INSET};
 use crate::preview::load::Content;
 use crate::preview::search::Match;
 use crate::preview::selection::Held;
@@ -27,6 +29,9 @@ use crate::sandbox::Isolation;
 
 const BORDER: f32 = 1.0;
 const PREVIEW_FONT_SIZE: f32 = 13.0;
+const MENU_WIDTH: f32 = 200.0;
+/// How wide the panel is where its views and the repository's buttons fit on one line.
+const ROOM_FOR_TOOLS: f32 = 400.0;
 /// A list of changes this short shows whole.
 const SHORT_LIST: usize = 6;
 pub const OPEN_EXTERNALLY: &str = "Open in its program";
@@ -220,11 +225,6 @@ fn search_bar(search: &Search) -> Element<'_, Message> {
     .into()
 }
 
-/// One of the panel's views, in the switch at its top.
-fn view_button<'a>(label: String, chosen: bool, message: Message) -> Element<'a, Message> {
-    button(text(label).size(SMALL_TEXT_SIZE).wrapping(text::Wrapping::None)).padding([4, 10]).style(style::choice(chosen)).on_press(message).into()
-}
-
 /// The hint of the editor tool: the one program, or the list of them.
 fn editor_hint(programs: &[FolderProgram]) -> String {
     match programs {
@@ -236,17 +236,14 @@ fn editor_hint(programs: &[FolderProgram]) -> String {
 /// The programs of the user's list, to open the chosen folder in one.
 fn open_menu(programs: &[FolderProgram]) -> Element<'_, Message> {
     let items = programs.iter().enumerate().map(|(index, program)| {
-        button(text(program.name.as_str()).size(SMALL_TEXT_SIZE))
-            .padding([3, 10])
-            .width(Length::Fill)
-            .style(style::item(false))
-            .on_press(Message::OpenFolderIn(index))
-            .into()
+        let line = row![icon(Icon::Code, SMALL, MUTED), text(program.name.as_str()).size(TEXT_SIZE)].spacing(10).align_y(Alignment::Center);
+        button(line).padding([6, 10]).width(Length::Fill).style(style::item(false)).on_press(Message::OpenFolderIn(index)).into()
     });
-    container(column(items).spacing(1)).padding([2, 6]).into()
+    container(column(items).spacing(2)).width(MENU_WIDTH).padding(6).into()
 }
 
-fn files_body<'a>(panel: &'a FilePanel, programs: &'a [FolderProgram], font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
+fn files_body<'a>(panel: &'a FilePanel, state: PanelState<'a>, held: &Held) -> Element<'a, Message> {
+    let programs = state.programs;
     let tree = ListView::new(panel.tree.list(), Message::FileClicked);
     let name = panel.tree.folder().or(panel.tree.selected()).map(file_name).unwrap_or_default();
     let tools = row![
@@ -263,51 +260,56 @@ fn files_body<'a>(panel: &'a FilePanel, programs: &'a [FolderProgram], font: Fon
     };
     tools = tools.push(tool(Icon::Folder, OPEN_FOLDER, Message::OpenFolder, false));
     if !programs.is_empty() {
-        tools = tools.push(tool_owned(Icon::Code, editor_hint(programs), Message::ToggleOpenMenu, panel.open_menu));
+        let open = tool_owned(Icon::Code, editor_hint(programs), Message::ToggleOpenMenu, panel.open_menu);
+        let menu = panel.open_menu && state.free && programs.len() > 1;
+        tools = tools.push(popover(open, menu.then(|| open_menu(programs))));
     }
     let mut body = column![
         container(Element::from(tree)).height(Length::FillPortion(2)),
         style::stripe(BORDER, LINE),
-        container(tools).padding([0, 6]),
+        container(tools).padding(iced::Padding { left: TEXT_INSET, right: 6.0, ..iced::Padding::ZERO }),
     ];
-    if panel.open_menu && programs.len() > 1 {
-        body = body.push(open_menu(programs));
-    }
     if let Some(search) = &panel.search {
         body = body.push(search_bar(search));
     }
-    body.push(container(preview(panel, font, scale, held)).height(Length::FillPortion(5))).into()
+    body.push(container(preview(panel, state.font, state.scale, held)).height(Length::FillPortion(5))).into()
 }
 
-/// A git action with its name, found by its hint.
-fn git_button<'a>(kind: Icon, label: String, hint: &'a str, main: bool, message: Message) -> Element<'a, Message> {
-    let color = if main { style::ON_ACCENT } else { style::TEXT };
-    let content = row![icon(kind, SMALL, color), text(label).size(TEXT_SIZE).wrapping(text::Wrapping::None)].spacing(7).align_y(Alignment::Center);
-    let look = if main { style::primary } else { style::raised };
-    container(button(content).padding([7, 12]).style(look).on_press(message)).id(tool_id(hint)).into()
+fn commits(verb: &str, count: usize) -> String {
+    match count {
+        0 => verb.to_owned(),
+        1 => format!("{verb} 1 commit"),
+        count => format!("{verb} {count} commits"),
+    }
 }
 
-/// What can be done with the repository, below its views. They wrap in a narrow panel.
-fn git_actions<'a>(workspace: &Workspace, status: &GitStatus, count: usize) -> Element<'a, Message> {
-    let commit = match count {
+/// What switches the branch and brings commits in and out, at the panel's top.
+fn git_tools<'a>(workspace: &Workspace, status: &GitStatus) -> Row<'a, Message> {
+    let mut tools = row![tool(Icon::Branch, "Branches: switch or create", Message::OpenBranches, false)];
+    // An offline workspace has no network to pull over.
+    if workspace.record.isolation != Isolation::Offline {
+        tools = tools
+            .push(tool_counted(Icon::Pull, "Pull", commits("Pull", status.behind), 0, Message::GitPull))
+            .push(tool_counted(Icon::Push, "Push", commits("Push", status.ahead), status.ahead, Message::GitPush));
+    }
+    tools
+}
+
+/// What finishes the work on the changes, below the views.
+fn git_actions<'a>(workspace: &Workspace, count: usize) -> Element<'a, Message> {
+    let label = match count {
         0 => "Commit".to_owned(),
         1 => "Commit 1 file".to_owned(),
         count => format!("Commit {count} files"),
     };
-    // An offline workspace has no network to pull over.
-    let network = workspace.record.isolation != Isolation::Offline;
-    let counted = |label: &str, count| if count > 0 { format!("{label} {count}") } else { label.to_owned() };
-    let mut actions = row![git_button(Icon::Commit, commit, "Commit", count > 0, Message::OpenCommitDialog)].spacing(6).align_y(Alignment::Center);
-    if network {
-        actions = actions
-            .push(git_button(Icon::Pull, counted("Pull", status.behind), "Pull", false, Message::GitPull))
-            .push(git_button(Icon::Push, counted("Push", status.ahead), "Push", false, Message::GitPush));
-    }
-    actions = actions.push(tool(Icon::Branch, "Branches: switch or create", Message::OpenBranches, false));
+    let (color, look): (_, fn(&iced::Theme, button::Status) -> button::Style) = if count > 0 { (style::ON_ACCENT, style::primary) } else { (style::TEXT, style::raised) };
+    let commit = row![icon(Icon::Commit, SMALL, color), text(label).size(TEXT_SIZE).wrapping(text::Wrapping::None)].spacing(7).align_y(Alignment::Center);
+    let commit = button(commit).padding([7, 12]).style(look).on_press(Message::OpenCommitDialog);
+    let mut actions = row![container(commit).id(tool_id("Commit")), iced::widget::space().width(Length::Fill)].align_y(Alignment::Center);
     if workspace.record.isolation != Isolation::Full {
         actions = actions.push(tool(Icon::Key, "SSH keys of the sandbox", Message::OpenKeysDialog, false));
     }
-    column![style::stripe(BORDER, LINE), container(actions.wrap().vertical_spacing(6)).padding([8, 10])].into()
+    column![style::stripe(BORDER, LINE), container(actions).padding(iced::Padding { top: 8.0, bottom: 8.0, left: TEXT_INSET, right: 6.0 })].into()
 }
 
 /// How many files are not committed: the repository's count until the folder's own is read.
@@ -319,12 +321,12 @@ fn changed(panel: &FilePanel, status: &GitStatus) -> usize {
 }
 
 /// The history or the changes, with what can be done about them below.
-fn git_body<'a>(workspace: &Workspace, panel: &'a FilePanel, status: &GitStatus, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
+fn git_body<'a>(workspace: &Workspace, panel: &'a FilePanel, status: &GitStatus, state: PanelState<'_>, held: &Held) -> Element<'a, Message> {
     let body = match panel.git_view {
-        GitView::History => column![container(scope_controls(panel.scope)).padding([6, 10]), graph_view(panel.history.as_ref())].into(),
-        GitView::Changes => changes_body(&panel.changes, font, scale, held),
+        GitView::History => column![container(scope_controls(panel.scope)).padding([6, 6]), graph_view(panel.history.as_ref())].into(),
+        GitView::Changes => changes_body(&panel.changes, state.font, state.scale, held),
     };
-    column![container(body).height(Length::Fill), git_actions(workspace, status, changed(panel, status))].into()
+    column![container(body).height(Length::Fill), git_actions(workspace, changed(panel, status))].into()
 }
 
 /// The changed files above, the diff of the chosen one, or of all, below.
@@ -352,35 +354,45 @@ fn changes_body<'a>(changes: &'a ChangesPanel, font: Font, scale: f32, held: &He
     .into()
 }
 
+/// What the panel needs to know besides the workspace it belongs to.
+#[derive(Clone, Copy)]
+pub struct PanelState<'a> {
+    pub programs: &'a [FolderProgram],
+    pub font: Font,
+    pub scale: f32,
+    pub width: f32,
+    /// No dialog is open, so menus may drop.
+    pub free: bool,
+}
+
 /// `held` tells the terminal whether the preview holds a selection.
-pub fn file_panel<'a>(
-    workspace: &'a Workspace,
-    programs: &'a [FolderProgram],
-    font: Font,
-    scale: f32,
-    held: &Held,
-) -> Element<'a, Message> {
+pub fn file_panel<'a>(workspace: &'a Workspace, state: PanelState<'a>, held: &Held) -> Element<'a, Message> {
     let Some(panel) = &workspace.files else { return column![].into() };
-    let mut views = row![view_button("Files".to_owned(), panel.mode == PanelMode::Files, Message::SetPanelMode(PanelMode::Files))].spacing(2);
+    let mut views = row![choice("Files", panel.mode == PanelMode::Files, Message::SetPanelMode(PanelMode::Files))].spacing(2);
     if let Some(status) = &workspace.git {
         let shown = |view| panel.mode == PanelMode::Git && panel.git_view == view;
         let count = changed(panel, status);
         let changes = if count > 0 { format!("Changes {count}") } else { "Changes".to_owned() };
         views = views
-            .push(view_button(changes, shown(GitView::Changes), Message::SetGitView(GitView::Changes)))
-            .push(view_button("History".to_owned(), shown(GitView::History), Message::SetGitView(GitView::History)));
+            .push(choice(changes, shown(GitView::Changes), Message::SetGitView(GitView::Changes)))
+            .push(choice("History", shown(GitView::History), Message::SetGitView(GitView::History)));
     }
-    let header = row![
-        container(views).padding(2).style(style::card(PANEL, PANEL)),
-        iced::widget::space().width(Length::Fill),
+    let views = container(views).padding(2).style(style::card(PANEL, PANEL));
+    let tools = row![
         tool(Icon::Refresh, "Refresh", Message::RefreshFiles, false),
         tool(Icon::Close, "Close  Ctrl+Shift+E", Message::ToggleFiles, false),
-    ]
-    .align_y(Alignment::Center);
+    ];
+    let git = workspace.git.as_ref().filter(|_| panel.mode == PanelMode::Git).map(|status| git_tools(workspace, status));
+    let space = iced::widget::space().width(Length::Fill);
+    // A narrow panel has the repository's buttons on a line of their own.
+    let header = match git {
+        Some(git) if state.width < ROOM_FOR_TOOLS => column![row![views, space, tools].align_y(Alignment::Center), git].spacing(4),
+        git => column![row![views, space].push(git).push(tools).align_y(Alignment::Center)],
+    };
     let body = match (panel.mode, &workspace.git) {
-        (PanelMode::Files, _) => files_body(panel, programs, font, scale, held),
+        (PanelMode::Files, _) => files_body(panel, state, held),
         (PanelMode::Git, None) => notice("Not a git repository."),
-        (PanelMode::Git, Some(status)) => git_body(workspace, panel, status, font, scale, held),
+        (PanelMode::Git, Some(status)) => git_body(workspace, panel, status, state, held),
     };
     column![container(header).padding([6, 6]), body].into()
 }

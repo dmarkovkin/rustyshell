@@ -1,12 +1,12 @@
 //! The modal window that edits a workspace's environment variables.
 
-use iced::widget::{Id, button, column, container, row, text, text_input};
+use iced::widget::{Id, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::forms::EnvInput;
-use super::modal::modal;
 use super::icons::{Icon, row_button};
-use super::style::{self, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
+use super::modal::{beside, field, footer, modal, note, parts, side, title};
+use super::style::{self, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE};
 use super::{Message, Workspace};
 use std::path::{Path, PathBuf};
 
@@ -14,6 +14,8 @@ use crate::environment::{Variable, host_variable, same_name};
 use crate::sandbox::Isolation;
 
 const WIDTH: f32 = 620.0;
+/// The height of the variables before they scroll.
+const LIST_HEIGHT: f32 = 300.0;
 
 pub fn env_input_id() -> Id {
     Id::new("workspace-env")
@@ -57,7 +59,7 @@ fn variable_row<'a>(workspace: &'a Workspace, index: usize, read_only: &[PathBuf
     let hidden = hidden_folders(workspace, variable, read_only);
     let mut description = column![label].spacing(2);
     if !hidden.is_empty() {
-        let note = format!("Not seen in the sandbox: {}. Share it in Settings under Read-only in sandboxes.", hidden.join(", "));
+        let note = format!("Not seen in the sandbox: {}. Share it in Settings, under Sandboxes.", hidden.join(", "));
         description = description.push(text(note).size(SMALL_TEXT_SIZE).color(FAINT).wrapping(text::Wrapping::WordOrGlyph));
     }
     let mut line = row![container(description).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
@@ -69,41 +71,16 @@ fn variable_row<'a>(workspace: &'a Workspace, index: usize, read_only: &[PathBuf
     line.push(remove).into()
 }
 
-fn dialog<'a>(workspace: &'a Workspace, input: &'a EnvInput, read_only: &[PathBuf]) -> Element<'a, Message> {
-    let close = row_button(Icon::Close, MUTED, Message::Escape);
-    let title = row![
-        text("Environment").size(TEXT_SIZE).color(TEXT),
-        container(text(workspace.record.name.as_str()).size(TEXT_SIZE).color(FAINT)).width(Length::Fill),
-        close,
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-
+pub fn env_dialog<'a>(workspace: &'a Workspace, input: &'a EnvInput, read_only: &[PathBuf]) -> Element<'a, Message> {
     let variables = column((0..workspace.record.env.len()).map(|index| variable_row(workspace, index, read_only))).spacing(2);
-    let field = text_input("NAME=value, NAME=$VAR or PATH=$PATH:/more", &input.text)
+    let list = (!workspace.record.env.is_empty()).then(|| container(style::scroll(variables)).max_height(LIST_HEIGHT));
+    let field = field("NAME=value, NAME=$VAR or PATH=$PATH:/more", &input.text)
         .id(env_input_id())
-        .size(TEXT_SIZE)
-        .padding(6)
-        .style(style::input)
         .on_input(Message::EnvInputChanged)
         .on_submit(Message::AddVariable);
-    let add = button(text("add").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(Message::AddVariable);
     let hint = "$VAR takes the value when a terminal starts and saves only the name; in a sandbox it \
                 reads what the sandbox sets, so PATH=$PATH:/more extends its PATH. $$ is a dollar. \
                 Running terminals keep what they have.";
-
-    let mut items = column![
-        title,
-        style::scroll(variables).height(Length::Shrink),
-        row![field, add].spacing(4).align_y(Alignment::Center),
-    ]
-    .spacing(10);
-    if let Some(error) = &input.error {
-        items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    items.push(text(hint).size(SMALL_TEXT_SIZE).color(FAINT)).into()
-}
-
-pub fn env_dialog<'a>(workspace: &'a Workspace, input: &'a EnvInput, read_only: &[PathBuf]) -> Element<'a, Message> {
-    modal(dialog(workspace, input, read_only), WIDTH)
+    let body = column![title("Environment", &workspace.record.name)].push(list).push(beside(field, [side("Add", Message::AddVariable)]));
+    modal(parts(body, footer(note(input.error.as_deref(), hint), row![])), WIDTH)
 }

@@ -1,6 +1,6 @@
 //! The marks of a terminal's state. They differ in shape and not only in color, so they are told
 //! apart at a glance and by those who see colors differently: an arc works, a question mark
-//! waits for the user, a dot has something new, a ring rests and a dash does not run.
+//! waits for the user, a dot has something new and a ring rests.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -56,7 +56,6 @@ fn paint(status: Status, frame: &mut Frame) {
         }
         Status::Unseen => frame.fill(&Path::circle(CENTER, 4.5), GREEN.color()),
         Status::Idle => frame.stroke(&Path::circle(CENTER, 3.8), stroke(DIM, 1.6)),
-        Status::Stopped => frame.stroke(&Path::line(Point::new(5.0, 8.0), Point::new(11.0, 8.0)), stroke(DIM, 1.6)),
     }
 }
 

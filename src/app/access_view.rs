@@ -2,28 +2,31 @@
 
 use std::path::Path;
 
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Font, Length};
 
 use super::access::{AccessDialog, AccessMessage};
 use super::icons::{Icon, row_button};
-use super::style::{self, BRIGHT, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
+use super::modal::{beside, choice, error, field, footer, hint, main, parts, side, title};
+use super::style::{self, BRIGHT, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE};
 use super::{Message, Workspace};
 use crate::sandbox::Isolation;
 
 const WIDTH: f32 = 620.0;
-const MAX_HEIGHT: f32 = 560.0;
+/// The height of the settings before they scroll.
+const BODY_HEIGHT: f32 = 420.0;
 
 fn send(message: AccessMessage) -> Message {
     Message::Access(message)
 }
 
-fn section<'a>(title: &'a str, hint: &'a str) -> Element<'a, Message> {
-    column![text(title).size(TEXT_SIZE).color(BRIGHT), text(hint).size(SMALL_TEXT_SIZE).color(FAINT)].spacing(2).into()
+fn section<'a>(title: &'a str, about: &'a str) -> Element<'a, Message> {
+    column![text(title).size(TEXT_SIZE).color(BRIGHT), hint(about)].spacing(2).into()
 }
 
-fn choice<'a>(label: &'a str, chosen: bool, message: AccessMessage) -> Element<'a, Message> {
-    button(text(label).size(SMALL_TEXT_SIZE)).padding([4, 10]).style(style::choice(chosen)).on_press(send(message)).into()
+/// Whether the sandbox gets something at all.
+fn switch<'a>(on: bool, message: fn(bool) -> AccessMessage) -> Element<'a, Message> {
+    style::segments(row![choice("Off", !on, send(message(false))), choice("On", on, send(message(true)))].spacing(2))
 }
 
 fn docker_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Element<'a, Message> {
@@ -36,11 +39,11 @@ fn docker_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Ele
              The sandbox sees and controls only the containers, volumes and networks it made; images are shared \
              with your Docker. Containers have network, and files they write in the project can belong to root.",
         ),
-        style::segments(row![choice("off", !on, AccessMessage::Docker(false)), choice("on", on, AccessMessage::Docker(true))].spacing(2)),
+        switch(on, AccessMessage::Docker),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {
-        items = items.push(text("Offline workspaces do not get Docker: containers have network.").size(SMALL_TEXT_SIZE).color(ERROR));
+        items = items.push(error("Offline workspaces do not get Docker: containers have network."));
     } else if on {
         let status = match &dialog.daemon {
             Ok(socket) => text(format!("Docker is at {}.", socket.display())).color(FAINT),
@@ -60,15 +63,10 @@ fn folder_row(folder: &Path) -> Element<'_, Message> {
 
 fn folders_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Element<'a, Message> {
     let list = column(workspace.record.access.writable.iter().map(|folder| folder_row(folder))).spacing(2);
-    let input = text_input("~/data or /srv/cache", &dialog.path)
-        .size(TEXT_SIZE)
-        .padding(6)
+    let input = field("~/data or /srv/cache", &dialog.path)
         .font(Font::MONOSPACE)
-        .style(style::input)
         .on_input(|value| send(AccessMessage::Path(value)))
         .on_submit(send(AccessMessage::AddPath));
-    let browse = button(text("…").size(TEXT_SIZE)).padding([6, 10]).style(style::plain).on_press(send(AccessMessage::BrowsePath));
-    let add = button(text("add").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(send(AccessMessage::AddPath));
     column![
         section(
             "Writable folders",
@@ -77,7 +75,7 @@ fn folders_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> El
              network lets an offline one pass data out.",
         ),
         list,
-        row![input, browse, add].spacing(4).align_y(Alignment::Center),
+        beside(input, [side("Browse…", send(AccessMessage::BrowsePath)), side("Add", send(AccessMessage::AddPath))]),
     ]
     .spacing(8)
     .into()
@@ -104,11 +102,11 @@ fn local_network_section(workspace: &Workspace) -> Option<Element<'_, Message>> 
              they can connect to servers it runs, as far as Windows Firewall lets them. Localhost is set \
              apart, below. Blocked addresses stay closed either way.",
         ),
-        style::segments(row![choice("off", !on, AccessMessage::LocalNetwork(false)), choice("on", on, AccessMessage::LocalNetwork(true))].spacing(2)),
+        switch(on, AccessMessage::LocalNetwork),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {
-        items = items.push(text("Offline workspaces reach no network anyway.").size(SMALL_TEXT_SIZE).color(FAINT));
+        items = items.push(hint("Offline workspaces reach no network anyway."));
     }
     Some(items.into())
 }
@@ -127,11 +125,11 @@ fn localhost_section(workspace: &Workspace) -> Option<Element<'_, Message>> {
              model server or a database you run here. On, it reaches them, and they can connect to servers it \
              runs. The local network does not open this, and blocked addresses do not close it.",
         ),
-        style::segments(row![choice("off", !on, AccessMessage::Localhost(false)), choice("on", on, AccessMessage::Localhost(true))].spacing(2)),
+        switch(on, AccessMessage::Localhost),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {
-        items = items.push(text("Offline workspaces reach no network anyway.").size(SMALL_TEXT_SIZE).color(FAINT));
+        items = items.push(hint("Offline workspaces reach no network anyway."));
     }
     Some(items.into())
 }
@@ -155,52 +153,39 @@ fn blocked_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Op
     ]
     .spacing(8);
     if cfg!(windows) {
-        let input = text_input("203.0.113.7 or 10.0.0.0/8 tcp:5432", &dialog.block)
-            .size(TEXT_SIZE)
-            .padding(6)
+        let input = field("203.0.113.7 or 10.0.0.0/8 tcp:5432", &dialog.block)
             .font(Font::MONOSPACE)
-            .style(style::input)
             .on_input(|value| send(AccessMessage::Block(value)))
             .on_submit(send(AccessMessage::AddBlock));
-        let add = button(text("add").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(send(AccessMessage::AddBlock));
-        items = items.push(row![input, add].spacing(4).align_y(Alignment::Center));
+        items = items.push(beside(input, [side("Add", send(AccessMessage::AddBlock))]));
     } else {
-        items = items.push(text(crate::sandbox::BLOCKS_NEED_WINDOWS).size(SMALL_TEXT_SIZE).color(ERROR));
+        items = items.push(error(crate::sandbox::BLOCKS_NEED_WINDOWS));
     }
     if workspace.record.isolation == Isolation::Offline {
-        items = items.push(text("Offline workspaces reach no address anyway.").size(SMALL_TEXT_SIZE).color(FAINT));
+        items = items.push(hint("Offline workspaces reach no address anyway."));
     }
     Some(items.into())
 }
 
 pub fn access_dialog<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Element<'a, Message> {
-    let close = row_button(Icon::Close, MUTED, Message::Escape);
-    let title = row![
-        text("Access").size(TEXT_SIZE).color(TEXT),
-        container(text(workspace.record.name.as_str()).size(TEXT_SIZE).color(FAINT)).width(Length::Fill),
-        close,
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-    let body = column![docker_section(workspace, dialog), folders_section(workspace, dialog)].push(local_network_section(workspace))
+    let sections = column![docker_section(workspace, dialog), folders_section(workspace, dialog)]
+        .push(local_network_section(workspace))
         .push(localhost_section(workspace))
         .push(blocked_section(workspace, dialog))
-        .spacing(18);
-    let mut items = column![title].spacing(12);
-    if let Some(error) = &dialog.error {
-        items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    let hint = "New terminals get what is set here. Turning Docker off, or taking a folder back from Docker, \
-                applies at once; running terminals keep the folders they have until they restart.";
-    let mut items = items
-        .push(style::scroll(body.padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Shrink))
-        .push(text(hint).size(SMALL_TEXT_SIZE).color(FAINT));
+        .spacing(18)
+        .padding(iced::Padding { right: 12.0, ..iced::Padding::ZERO });
+    let body = column![title("Access", &workspace.record.name)]
+        .push(dialog.error.as_deref().map(error))
+        .push(container(style::scroll(sections)).max_height(BODY_HEIGHT));
     // A sandbox is built when it starts: one running now has neither the Docker socket nor the
     // folders added since, and nothing inside tells it why.
-    if dialog.changed && workspace.tabs.is_some() {
-        let warning = text("The terminals running now still have the access they started with.").size(SMALL_TEXT_SIZE).color(ERROR);
-        let restart = button(text("restart terminals").size(SMALL_TEXT_SIZE)).padding([4, 10]).style(style::plain).on_press(send(AccessMessage::Restart));
-        items = items.push(row![container(warning).width(Length::Fill), restart].spacing(8).align_y(Alignment::Center));
-    }
-    container(items).width(WIDTH).max_height(MAX_HEIGHT).padding(16).into()
+    let last = if dialog.changed && workspace.tabs.is_some() {
+        let warning = error("The terminals running now still have the access they started with.");
+        footer(warning, row![main("Restart terminals", send(AccessMessage::Restart))])
+    } else {
+        let about = "New terminals get what is set here. Turning Docker off, or taking a folder back from Docker, \
+                     applies at once; running terminals keep the folders they have until they restart.";
+        footer(hint(about), row![])
+    };
+    container(parts(body, last)).width(WIDTH).padding(1).into()
 }

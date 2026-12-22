@@ -52,11 +52,22 @@ fn the_sidebar_lists_every_terminal_and_switches_to_it() {
 }
 
 #[test]
+fn the_shield_in_a_line_opens_the_levels_and_starts_nothing() {
+    let mut app = super::workspaces::with_workspaces(&["one", "two"]);
+    (app.workspaces[0].tabs, app.active) = (None, None);
+    apply(&mut app, |ui| {
+        ui.click(tool_id(super::super::sidebar::LEVEL)).expect("the first workspace's shield");
+    });
+    assert_eq!(app.level_menu.map(|menu| menu.workspace), Some(1));
+    assert!(app.workspaces[0].tabs.is_none() && app.active.is_none(), "the line below the shield was not pressed");
+}
+
+#[test]
 fn the_shell_and_the_level_are_named() {
     let app = app("cat");
     let mut view = ui(&app);
     assert!(view.find("sh").is_ok(), "the shell's name");
-    assert!(view.find("full").is_ok(), "the level, in the top bar");
+    assert!(view.find("Full").is_ok(), "the level, in the top bar");
 }
 
 #[test]

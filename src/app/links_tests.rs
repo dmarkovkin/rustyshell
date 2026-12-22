@@ -25,7 +25,7 @@ fn linked_pair() -> (App, TerminalId, TerminalId) {
 fn the_chain_icon_links_and_unlinks_a_tab() {
     let (mut app, first, second) = linked_pair();
     assert!(app.link_dialog.is_some(), "the window stays open");
-    assert!(ui(&app).find("linked").is_ok(), "the other tab shows as linked");
+    assert!(ui(&app).find("Linked").is_ok(), "the other tab shows as linked");
     assert_eq!(app.hub.peers(first).len(), 1);
     let me = app.hub.member(first).expect("member");
     assert_eq!(me.rights, Rights::Ask, "outside a sandbox typing waits for approval");
@@ -101,21 +101,21 @@ fn a_terminal_whose_claude_asks_waits_until_the_user_types_there() {
     let asked = crate::usage::now_millis() + 1000;
     let asking = |time: u64| Message::Usage(Report { asking: std::collections::HashMap::from([(id, time)]), ..Report::default() });
     let _ = app.update(asking(asked));
-    assert_eq!(app.workspaces[0].status(), Status::Waiting);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Waiting));
     assert!(ui(&app).find("Waiting for your answer").is_err(), "the question itself is on screen");
     // Work beside the question does not hide it.
     app.handle_terminal_event(TerminalEvent::Activity { id, busy: true });
-    assert_eq!(app.workspaces[0].status(), Status::Waiting);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Waiting));
     app.handle_terminal_event(TerminalEvent::Activity { id, busy: false });
     // An answer typed there ends the waiting, though the file still tells of the question.
     app.active_tabs_mut().expect("tabs").active_mut().typed = asked + 1;
     let _ = app.update(asking(asked));
-    assert_eq!(app.workspaces[0].status(), Status::Idle);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Idle));
     // The next question shows again, and Claude Code going on ends it.
     let _ = app.update(asking(asked + 5000));
-    assert_eq!(app.workspaces[0].status(), Status::Waiting);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Waiting));
     let _ = app.update(Message::Usage(Report::default()));
-    assert_eq!(app.workspaces[0].status(), Status::Idle);
+    assert_eq!(app.workspaces[0].status(), Some(Status::Idle));
 }
 
 #[cfg(unix)]
