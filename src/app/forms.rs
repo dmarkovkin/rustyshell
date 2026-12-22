@@ -99,6 +99,7 @@ impl App {
         self.add_form = None;
         self.ssh_form = None;
         self.level_menu = None;
+        self.level_change = None;
         self.item_menu = None;
         self.shell_menu = None;
         self.env_dialog = None;

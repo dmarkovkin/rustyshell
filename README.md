@@ -127,7 +127,7 @@ Changes apply to new terminals. A sandbox receives only the variables listed her
 
 ## Sandboxes
 
-Each workspace has an isolation level. To change it, click the level in the top bar, or right-click the workspace and choose **Isolation level**; this restarts its terminals.
+Each workspace has an isolation level. To change it, click the level in the top bar, or right-click the workspace and choose **Isolation level**. This closes its terminals, so rustyshell asks first when any are open.
 
 | Level | What its terminals can access |
 | --- | --- |

@@ -326,9 +326,45 @@ fn choosing_a_level_in_the_menu_restarts_the_terminals() {
     apply_and_run(&mut app, |ui| {
         ui.click("Offline").expect("menu item");
     });
+    assert_eq!(app.active_terminal().expect("terminal").id(), first, "the question comes first");
+    apply_and_run(&mut app, |ui| {
+        ui.click("Change").expect("the button that agrees");
+    });
     assert_eq!(app.workspaces[0].record.isolation, Isolation::Offline, "{:?}", app.notice);
     assert_eq!(app.level_menu, None);
     assert_ne!(app.active_terminal().expect("terminal").id(), first);
+}
+
+#[test]
+fn a_change_of_level_asks_before_it_closes_terminals() {
+    let mut app = with_project();
+    let first = app.active_terminal().expect("terminal").id();
+    let choose = Message::SetIsolation { workspace: 1, level: Isolation::Offline };
+    let _ = app.update(choose.clone());
+    assert!(!app.keyboard_is_free(), "the question owns the keyboard");
+    assert!(ui(&app).find("Change the level to Offline?").is_ok());
+    assert!(ui(&app).find("1 terminal is open.").is_ok());
+    apply(&mut app, |ui| {
+        ui.click("Cancel").expect("cancel button");
+    });
+    assert_eq!((app.level_change, app.workspaces[0].record.isolation), (None, Isolation::Full));
+    assert_eq!(app.active_terminal().expect("terminal").id(), first);
+    // Agreeing starts a sandbox, which not every system the tests run on has.
+    if cfg!(target_os = "linux") {
+        let _ = app.update(choose);
+        run(&mut app, Message::Enter { run: false });
+        assert_eq!((app.level_change, app.workspaces[0].record.isolation), (None, Isolation::Offline));
+    }
+}
+
+#[test]
+fn a_change_of_level_without_terminals_does_not_ask() {
+    let mut app = with_project();
+    let id = app.active_terminal().expect("terminal").id();
+    app.close_tab(id);
+    assert!(app.workspaces[0].tabs.is_none());
+    run(&mut app, Message::SetIsolation { workspace: 1, level: Isolation::Offline });
+    assert_eq!((app.level_change, app.workspaces[0].record.isolation), (None, Isolation::Offline));
 }
 
 #[test]
@@ -342,7 +378,7 @@ fn choosing_the_current_level_keeps_the_terminals() {
 #[test]
 fn the_menu_opens_below_the_shield_that_was_pressed_and_closes_with_a_click_elsewhere() {
     let mut app = with_workspaces(&["one", "two"]);
-    let warning = |app: &App| ui(app).find("Changing restarts its terminals.").map(|found| found.bounds());
+    let warning = |app: &App| ui(app).find("Changing closes its terminals.").map(|found| found.bounds());
     for (place, in_sidebar) in [(Place::TopBar, false), (Place::Sidebar, true)] {
         let _ = app.update(Message::ToggleLevelMenu(1, place));
         let bounds = warning(&app).expect("the menu");
@@ -393,7 +429,7 @@ fn a_click_beside_the_window_that_adds_a_bookmark_closes_it() {
 fn a_running_workspace_warns_in_the_menu() {
     let mut app = with_project();
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
-    assert!(ui(&app).find("Changing restarts its terminals.").is_ok());
+    assert!(ui(&app).find("Changing closes its terminals.").is_ok());
 }
 
 #[test]
@@ -443,6 +479,7 @@ fn sandboxes_are_refused_where_they_cannot_run() {
     let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     assert!(ui(&app).find("Sandbox").is_err(), "the menu offers only what runs here");
     run(&mut app, Message::SetIsolation { workspace: 1, level: Isolation::Sandbox });
+    run(&mut app, Message::ConfirmLevel);
     assert!(app.workspaces[0].tabs.is_none(), "never falls back to an unisolated terminal");
     assert!(app.workspaces[0].error.as_deref().is_some_and(|error| error.contains("sandboxes")));
 }
@@ -1515,6 +1552,7 @@ fn access_changed_under_running_terminals_offers_their_restart() {
     apply_and_run(&mut app, |ui| {
         ui.click("Offline").expect("menu item");
     });
+    run(&mut app, Message::ConfirmLevel);
     let first = app.active_terminal().expect("terminal").id();
     let _ = app.update(Message::Access(crate::app::access::AccessMessage::Open(1)));
     assert!(ui(&app).find("Restart terminals").is_err(), "nothing changed yet");

@@ -11,7 +11,7 @@ use super::file_panel::{PanelState, file_panel};
 use super::git_dialogs::{branch_dialog, commit_dialog, keys_dialog};
 use super::pane_frame::{HAIRLINE, PaneFrame};
 use super::groups::ItemMenu;
-use super::level_menu::{Place, Popup};
+use super::level_menu::{Place, Popup, level_question};
 use super::link_view::{LinkState, approval_dialog, link_dialog};
 use super::settings_view::{Current, settings_dialog};
 use super::modal::side;
@@ -127,6 +127,8 @@ impl App {
             Some(close_dialog(open, working))
         } else if let Some(approval) = self.approvals.front() {
             Some(approval_dialog(approval, self.approvals.len()))
+        } else if let Some((workspace, level)) = self.level_change.and_then(|(id, level)| Some((find(id)?, level))) {
+            Some(level_question(workspace, level))
         } else if let Some(id) = self.link_dialog {
             self.link_window(id)
         } else if let Some(settings) = &self.settings {

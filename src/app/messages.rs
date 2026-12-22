@@ -72,6 +72,8 @@ pub enum Message {
     AddVariable,
     RemoveVariable { workspace: u64, name: String },
     SetIsolation { workspace: u64, level: Isolation },
+    /// The user agreed that the change of level closes the terminals.
+    ConfirmLevel,
     ScaleChanged(f32),
     ToggleFiles,
     RefreshFiles,

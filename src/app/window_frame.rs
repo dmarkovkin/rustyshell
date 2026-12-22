@@ -19,7 +19,7 @@ const CORNER: f32 = 14.0;
 const BUTTON_ICON: f32 = 14.0;
 const BUTTON_PADDING_X: f32 = 14.0;
 const CONTROLS_SPACING: f32 = 2.0;
-const DIALOG_WIDTH: f32 = 460.0;
+pub const DIALOG_WIDTH: f32 = 460.0;
 /// Finds the window's close button, which has no text to find it by.
 pub const CLOSE_WINDOW: &str = "window:close";
 
@@ -65,7 +65,7 @@ impl App {
     /// The terminals open in all workspaces, and how many of them work or wait for an answer.
     pub(super) fn open_terminals(&self) -> (usize, usize) {
         let tabs = self.workspaces.iter().filter_map(|workspace| workspace.tabs.as_ref()).flat_map(Tabs::iter);
-        tabs.fold((0, 0), |(open, working), tab| (open + 1, working + usize::from(tab.busy || tab.waits())))
+        count_open(tabs)
     }
 
     /// Leaves the application. On Windows its terminals end first: a console closed while its
@@ -182,16 +182,25 @@ pub fn edges<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// Asks before the window closes with terminals open, as closing ends what runs in them.
-pub fn close_dialog<'a>(open: usize, working: usize) -> Element<'a, Message> {
+/// How many terminals `tabs` are, and how many of them work.
+pub fn count_open<'a>(tabs: impl Iterator<Item = &'a super::Tab>) -> (usize, usize) {
+    tabs.fold((0, 0), |(open, working), tab| (open + 1, working + usize::from(tab.busy || tab.waits())))
+}
+
+/// The same in words.
+pub fn open_words(open: usize, working: usize) -> String {
     let terminals = if open == 1 { "1 terminal is open".to_owned() } else { format!("{open} terminals are open") };
-    let state = match working {
+    match working {
         0 => format!("{terminals}."),
         _ if open == 1 => format!("{terminals}, and it is working."),
         working => format!("{terminals}, {working} of them working."),
-    };
+    }
+}
+
+/// Asks before the window closes with terminals open, as closing ends what runs in them.
+pub fn close_dialog<'a>(open: usize, working: usize) -> Element<'a, Message> {
     let words = |words| text(words).size(TEXT_SIZE).color(MUTED);
-    let state = column![words(state), words("Closing ends the programs that run in them.".to_owned())].spacing(4);
+    let state = column![words(open_words(open, working)), words("Closing ends the programs that run in them.".to_owned())].spacing(4);
     let buttons = row![quiet("Cancel", Message::Escape), main_with_care("Close", send(WindowMessage::ConfirmClose))];
     modal(parts(column![title(format!("Close {APP_NAME}?"), ""), state], footer(hint("Enter closes, Escape keeps the window."), buttons)), DIALOG_WIDTH)
 }

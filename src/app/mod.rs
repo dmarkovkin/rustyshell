@@ -236,6 +236,8 @@ pub struct App {
     env_input: EnvInput,
     confirming_removal: Option<u64>,
     level_menu: Option<level_menu::LevelMenu>,
+    /// The workspace and the level it changes to once the user agrees to close its terminals.
+    level_change: Option<(u64, Isolation)>,
     /// The menu of a line of the sidebar that is open.
     item_menu: Option<groups::ItemMenu>,
     /// The groups of workspaces, in the order the sidebar shows them.
@@ -378,6 +380,7 @@ impl App {
             env_input: EnvInput::default(),
             confirming_removal: None,
             level_menu: None,
+            level_change: None,
             item_menu: None,
             groups,
             shell_menu: None,
@@ -429,6 +432,7 @@ impl App {
             && self.link_dialog.is_none()
             && self.access_dialog.is_none()
             && self.item_menu.is_none()
+            && self.level_change.is_none()
             && self.approvals.is_empty()
             && !self.window.confirming_close;
         let forms_closed = self.add_form.is_none() && self.ssh_form.is_none() && dialogs_closed;

@@ -162,6 +162,7 @@ impl App {
     pub(super) fn finish_removal(&mut self, index: usize) {
         let removed = self.workspaces.remove(index);
         self.docker.stop(removed.record.id);
+        self.level_change = self.level_change.filter(|(id, _)| *id != removed.record.id);
         self.forget_terminals(removed.tabs.iter().flat_map(|tabs| tabs.iter().map(|tab| tab.id)).collect::<Vec<_>>());
         self.active = match self.active {
             _ if self.workspaces.is_empty() => None,
@@ -173,8 +174,8 @@ impl App {
         self.save();
     }
 
-    /// Changes a workspace's level. Running terminals cannot change their sandbox, so they
-    /// restart. The menu that leads here says so.
+    /// Changes a workspace's level, at once or after a question: running terminals cannot
+    /// change their sandbox, so they are closed.
     fn set_isolation(&mut self, id: u64, level: Isolation) {
         self.level_menu = None;
         let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) else {
@@ -183,9 +184,25 @@ impl App {
         if self.workspaces[index].record.isolation == level {
             return;
         }
-        let tabs = &self.workspaces[index].tabs;
+        if self.workspaces[index].tabs.is_some() {
+            self.close_forms();
+            self.level_change = Some((id, level));
+            return;
+        }
+        self.change_level(id, level);
+    }
+
+    fn change_level(&mut self, id: u64, level: Isolation) {
+        let Some(workspace) = self.workspaces.iter().find(|workspace| workspace.record.id == id) else { return };
+        let tabs = &workspace.tabs;
         let running: Vec<TerminalId> = tabs.iter().flat_map(|tabs| tabs.iter().map(|tab| tab.id)).collect();
         self.end_terminals(running, AfterEnd::SetIsolation { workspace: id, level, reopen: tabs.is_some() });
+    }
+
+    fn confirm_level(&mut self) {
+        if let Some((id, level)) = self.level_change.take() {
+            self.change_level(id, level);
+        }
     }
 
     /// Ends a workspace's terminals and starts one again, in a sandbox built from its access as
@@ -298,6 +315,12 @@ impl App {
             Message::StartAddSsh => return self.start_add_ssh(),
             Message::Escape if self.palette.as_ref().is_some_and(|palette| palette.editor.is_some()) => return self.command_message(CommandMessage::Back),
             Message::Escape => self.release_keyboard(),
+            // A question of a sandbox may lie over this one.
+            Message::Enter { .. } if self.level_change.is_some() => {
+                if self.approvals.is_empty() {
+                    self.confirm_level();
+                }
+            }
             Message::Enter { run } => return self.command_message(CommandMessage::Submit { run }),
             Message::AskDesktop => return crate::background::task(crate::look::desktop_is_light, Message::DesktopLight),
             Message::DesktopLight(light) => self.desktop_is_light(light),
@@ -352,6 +375,7 @@ impl App {
             Message::AddVariable => self.add_variable(),
             Message::RemoveVariable { workspace, name } => self.remove_variable(workspace, &name),
             Message::SetIsolation { workspace, level } => self.set_isolation(workspace, level),
+            Message::ConfirmLevel => self.confirm_level(),
             Message::ScaleChanged(scale) => self.scale = scale,
             Message::ToggleFiles => {
                 self.toggle_files();
