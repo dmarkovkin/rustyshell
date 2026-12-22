@@ -36,6 +36,9 @@ pub struct WorkspaceRecord {
     /// Its place in its list in the sidebar. Slots between workspaces may stay empty.
     #[serde(default)]
     pub slot: u32,
+    /// Its terminals are hidden in the sidebar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,7 +68,7 @@ pub struct SavedState {
     /// The widths the user dragged the sidebar and the file panel to.
     pub sidebar_width: Option<f32>,
     pub files_width: Option<f32>,
-    /// Whether Claude Code reports its usage for the status bar, which the user turned on.
+    /// Whether Claude Code reports its usage for the sidebar, which the user turned on.
     pub claude_usage: bool,
     /// Whether the application draws the window's frame and buttons itself. Without a choice,
     /// it does on Windows and leaves it to the system elsewhere.

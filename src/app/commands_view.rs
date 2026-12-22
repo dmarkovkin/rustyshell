@@ -1,6 +1,6 @@
 //! Draws the command library window.
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::commands::{CommandMessage, Palette, alias_input_id, query_input_id};
@@ -67,7 +67,7 @@ pub fn commands_dialog<'a>(palette: &'a Palette, library: &'a [SavedCommand], sh
         let rows = shown.iter().enumerate().map(|(position, &index)| {
             command_row(palette, index, &library[index], position == palette.selected)
         });
-        scrollable(column(rows).spacing(2)).height(Length::Shrink).into()
+        style::scroll(column(rows).spacing(2)).height(Length::Shrink).into()
     };
     let field = |placeholder, value, message: fn(String) -> CommandMessage| {
         text_input(placeholder, value)

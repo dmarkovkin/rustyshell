@@ -1,16 +1,15 @@
 //! Small line icons, drawn so they stay sharp at any size.
 //!
 //! They are one set: each is drawn on the same grid with a line of the same weight on screen,
-//! whatever its size, and those inside a row of text share one size. A mark of state, such as
-//! the level's shield, is filled, like the dots beside it; what can be pressed is an outline.
+//! whatever its size, and those inside a row of text share one size.
 
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, LineJoin, Path, Stroke};
 use iced::widget::{Id, button, canvas as draw, container, text, tooltip};
-use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Theme};
+use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Size, Theme};
 
 use super::Message;
-use super::style::{self, ACCENT, FAINT, MUTED, PANEL, SMALL_TEXT_SIZE, SURFACE, TEXT};
+use super::style::{self, ACCENT, DIM, MUTED, PANEL, SMALL_TEXT_SIZE, SURFACE, TEXT};
 
 /// The grid icons are drawn on, and the size of those in a toolbar.
 const SIZE: f32 = 16.0;
@@ -29,7 +28,6 @@ pub enum Icon {
     Commit,
     Key,
     Branch,
-    Terminal,
     Plus,
     /// Shows or hides the side panel.
     Panel,
@@ -43,8 +41,9 @@ pub enum Icon {
     Question,
     Previous,
     Next,
+    /// An open branch of the tree, or a list that opens.
+    Down,
     Check,
-    Clock,
     /// The isolation level.
     Shield,
     Gear,
@@ -126,11 +125,6 @@ fn shape(icon: Icon) -> Path {
             line(builder, (4.5, 5.2), (4.5, 10.8));
             line(builder, (11.5, 6.7), (5.6, 11.2));
         }
-        Icon::Terminal => {
-            line(builder, (2.5, 4.5), (6.5, 8.0));
-            line(builder, (6.5, 8.0), (2.5, 11.5));
-            line(builder, (8.5, 12.0), (13.5, 12.0));
-        }
         Icon::Plus => {
             line(builder, (8.0, 3.0), (8.0, 13.0));
             line(builder, (3.0, 8.0), (13.0, 8.0));
@@ -171,14 +165,13 @@ fn shape(icon: Icon) -> Path {
             line(builder, (6.0, 4.0), (10.0, 8.0));
             line(builder, (10.0, 8.0), (6.0, 12.0));
         }
+        Icon::Down => {
+            line(builder, (4.0, 6.0), (8.0, 10.0));
+            line(builder, (8.0, 10.0), (12.0, 6.0));
+        }
         Icon::Check => {
             line(builder, (3.0, 8.5), (6.5, 12.0));
             line(builder, (6.5, 12.0), (13.0, 4.5));
-        }
-        Icon::Clock => {
-            builder.circle(Point::new(8.0, 8.0), 6.0);
-            line(builder, (8.0, 4.5), (8.0, 8.0));
-            line(builder, (8.0, 8.0), (10.5, 9.5));
         }
         Icon::External => {
             line(builder, (13.0, 9.0), (13.0, 13.5));
@@ -260,21 +253,25 @@ impl canvas::Program<Message> for Drawing {
     type State = ();
 
     fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
-        let key = (self.icon, self.color.into_rgba8(), bounds.width.to_bits(), bounds.height.to_bits());
-        let geometry = DRAWN.with_borrow_mut(|drawn| {
-            drawn.entry(key).or_default().draw(renderer, bounds.size(), |frame: &mut Frame| {
-                let scale = bounds.width.min(bounds.height) / SIZE;
-                frame.scale(scale);
-                let stroke = Stroke::default()
-                    .with_color(self.color)
-                    .with_width(LINE_WIDTH / scale)
-                    .with_line_cap(LineCap::Round)
-                    .with_line_join(LineJoin::Round);
-                frame.stroke(&shape(self.icon), stroke);
-            })
-        });
-        vec![geometry]
+        vec![picture(self.icon, bounds.size(), self.color, renderer)]
     }
+}
+
+/// An icon's picture, for a widget that draws itself.
+pub fn picture(icon: Icon, size: Size, color: Color, renderer: &Renderer) -> Geometry {
+    let key = (icon, color.into_rgba8(), size.width.to_bits(), size.height.to_bits());
+    DRAWN.with_borrow_mut(|drawn| {
+        drawn.entry(key).or_default().draw(renderer, size, |frame: &mut Frame| {
+            let scale = size.width.min(size.height) / SIZE;
+            frame.scale(scale);
+            let stroke = Stroke::default()
+                .with_color(color)
+                .with_width(LINE_WIDTH / scale)
+                .with_line_cap(LineCap::Round)
+                .with_line_join(LineJoin::Round);
+            frame.stroke(&shape(icon), stroke);
+        })
+    })
 }
 
 /// An icon at the given size and color.
@@ -284,7 +281,7 @@ pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
 
 /// A square button with an icon. Without a message it is shown dimmed.
 pub fn icon_button<'a>(kind: Icon, message: Option<Message>) -> Element<'a, Message> {
-    let color = if message.is_some() { MUTED } else { FAINT };
+    let color = if message.is_some() { MUTED } else { DIM };
     button(icon(kind, SIZE, color)).padding(6).style(style::plain).on_press_maybe(message).into()
 }
 
@@ -293,9 +290,15 @@ pub fn row_button<'a>(kind: Icon, color: Color, message: Message) -> Element<'a,
     button(icon(kind, SMALL, color)).padding(5).style(style::plain).on_press(message).into()
 }
 
+/// A small button in a row that names itself on hover, as those of a toolbar do.
+pub fn row_tool<'a>(kind: Icon, hint: &'a str, color: Color, message: Message) -> Element<'a, Message> {
+    let control = row_button(kind, color, message);
+    container(tooltip(control, tip(text(hint)), tooltip::Position::Bottom).gap(4)).id(tool_id(hint)).into()
+}
+
 /// An icon button with a word, for actions that a picture alone would not explain.
 pub fn labeled_button<'a>(kind: Icon, label: &'a str, message: Option<Message>) -> Element<'a, Message> {
-    let color = if message.is_some() { MUTED } else { FAINT };
+    let color = if message.is_some() { MUTED } else { DIM };
     let content = iced::widget::row![icon(kind, SMALL, color), iced::widget::text(label).size(12).color(color)]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -319,8 +322,12 @@ pub fn tool_owned<'a>(kind: Icon, hint: String, message: Message, on: bool) -> E
     tool_with(kind, text(hint), id, message, on)
 }
 
+/// The box a hint shows in.
+pub fn tip<'a>(hint: iced::widget::Text<'a>) -> Element<'a, Message> {
+    container(hint.size(SMALL_TEXT_SIZE).color(TEXT)).padding([4, 8]).style(style::card(PANEL, SURFACE)).into()
+}
+
 fn tool_with<'a>(kind: Icon, hint: iced::widget::Text<'a>, id: Id, message: Message, on: bool) -> Element<'a, Message> {
     let control = button(icon(kind, SIZE, if on { ACCENT } else { MUTED })).padding(6).style(style::toggle(on)).on_press(message);
-    let tip = container(hint.size(SMALL_TEXT_SIZE).color(TEXT)).padding([4, 8]).style(style::card(PANEL, SURFACE));
-    container(tooltip(control, tip, tooltip::Position::Bottom).gap(4)).id(id).into()
+    container(tooltip(control, tip(hint), tooltip::Position::Bottom).gap(4)).id(id).into()
 }

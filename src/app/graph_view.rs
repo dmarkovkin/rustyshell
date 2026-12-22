@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{canvas as draw, checkbox, column, container, lazy, row, scrollable, text, tooltip};
-use iced::{Alignment, Color, Element, Font, Length, Point, Rectangle, Renderer, Theme};
+use iced::widget::{canvas as draw, checkbox, column, container, lazy, row, text, tooltip};
+use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Theme};
 
 use super::Message;
 use super::icons::{Icon, icon};
@@ -86,8 +86,8 @@ fn pill<'a>(content: Element<'a, Message>, background: Color, border: Color) -> 
     container(content).padding([1, 6]).style(style::card(background, border)).into()
 }
 
-fn label_view<'a>(label: &Label, font: Font) -> Element<'a, Message> {
-    let word = |value: String, color: Color| text(value).size(LABEL_SIZE).font(font).color(color);
+fn label_view<'a>(label: &Label) -> Element<'a, Message> {
+    let word = |value: String, color: Color| text(value).size(LABEL_SIZE).color(color);
     match label {
         Label::Branch { name, head, remotes } => {
             let mut content = row![].spacing(5).align_y(Alignment::Center);
@@ -105,15 +105,15 @@ fn label_view<'a>(label: &Label, font: Font) -> Element<'a, Message> {
     }
 }
 
-fn commit_row<'a>(commit: &Commit, lanes: &Row, width: usize, read_at: i64, font: Font) -> Element<'a, Message> {
+fn commit_row<'a>(commit: &Commit, lanes: &Row, width: usize, read_at: i64) -> Element<'a, Message> {
     let head = commit.labels.iter().any(|label| matches!(label, Label::Branch { head: true, .. }));
     let graph = draw(Lanes { row: lanes.clone(), head }).width(width as f32 * LANE_WIDTH + 8.0).height(ROW_HEIGHT);
     let mut line = row![graph].spacing(6).align_y(Alignment::Center);
     for label in &commit.labels {
-        line = line.push(label_view(label, font));
+        line = line.push(label_view(label));
     }
     let subject = text(commit.subject.clone()).size(SMALL_TEXT_SIZE).wrapping(text::Wrapping::None).color(if head { BRIGHT } else { TEXT });
-    let who = container(text(format!("{} · {}", commit.short_hash(), commit.author)).size(SMALL_TEXT_SIZE).font(font).color(TEXT))
+    let who = container(text(format!("{} · {}", commit.short_hash(), commit.author)).size(SMALL_TEXT_SIZE).color(TEXT))
         .padding([4, 8])
         .style(style::card(PANEL, LINE));
     let subject = tooltip(container(subject).clip(true).width(Length::Fill), who, tooltip::Position::Bottom);
@@ -122,13 +122,13 @@ fn commit_row<'a>(commit: &Commit, lanes: &Row, width: usize, read_at: i64, font
 }
 
 /// The graph's rows. They are rebuilt only when the history changes, not on every terminal frame.
-fn rows<'a>(graph: &Arc<Graph>, font: Font) -> Element<'a, Message> {
-    let key = (Arc::as_ptr(graph) as usize, font);
+fn rows<'a>(graph: &Arc<Graph>) -> Element<'a, Message> {
+    let key = Arc::as_ptr(graph) as usize;
     let graph = Arc::clone(graph);
     lazy(key, move |_| {
         let width = graph.rows.iter().map(|row| row.width).max().unwrap_or(1).min(MAX_LANES);
-        let items = graph.commits.iter().zip(&graph.rows).map(|(commit, lanes)| commit_row(commit, lanes, width, graph.read_at, font));
-        scrollable(column(items)).height(Length::Fill)
+        let items = graph.commits.iter().zip(&graph.rows).map(|(commit, lanes)| commit_row(commit, lanes, width, graph.read_at));
+        style::scroll(column(items)).height(Length::Fill)
     })
     .into()
 }
@@ -154,11 +154,11 @@ fn columns<'a>() -> Element<'a, Message> {
 }
 
 /// The history below the git view's controls.
-pub fn graph_view<'a>(history: Option<&Result<Arc<Graph>, String>>, font: Font) -> Element<'a, Message> {
+pub fn graph_view<'a>(history: Option<&Result<Arc<Graph>, String>>) -> Element<'a, Message> {
     let body: Element<'_, Message> = match history {
         None => container(text("Reading history…").size(SMALL_TEXT_SIZE).color(MUTED)).padding(12).into(),
         Some(Err(error)) => container(text(error.clone()).size(SMALL_TEXT_SIZE).color(MUTED)).padding(12).into(),
-        Some(Ok(graph)) => rows(graph, font),
+        Some(Ok(graph)) => rows(graph),
     };
     column![columns(), body].into()
 }

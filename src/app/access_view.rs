@@ -1,13 +1,12 @@
-//! Draws the access window of a workspace's sandbox.
+//! Draws the settings of what a workspace's sandbox may reach, which drop from its shield.
 
 use std::path::Path;
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Font, Length};
 
 use super::access::{AccessDialog, AccessMessage};
 use super::icons::{Icon, row_button};
-use super::modal::modal;
 use super::style::{self, BRIGHT, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
 use super::{Message, Workspace};
 use crate::sandbox::Isolation;
@@ -194,7 +193,7 @@ pub fn access_dialog<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> 
     let hint = "New terminals get what is set here. Turning Docker off, or taking a folder back from Docker, \
                 applies at once; running terminals keep the folders they have until they restart.";
     let mut items = items
-        .push(scrollable(body.padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Shrink))
+        .push(style::scroll(body.padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Shrink))
         .push(text(hint).size(SMALL_TEXT_SIZE).color(FAINT));
     // A sandbox is built when it starts: one running now has neither the Docker socket nor the
     // folders added since, and nothing inside tells it why.
@@ -203,5 +202,5 @@ pub fn access_dialog<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> 
         let restart = button(text("restart terminals").size(SMALL_TEXT_SIZE)).padding([4, 10]).style(style::plain).on_press(send(AccessMessage::Restart));
         items = items.push(row![container(warning).width(Length::Fill), restart].spacing(8).align_y(Alignment::Center));
     }
-    modal(container(items).max_height(MAX_HEIGHT).into(), WIDTH)
+    container(items).width(WIDTH).max_height(MAX_HEIGHT).padding(16).into()
 }

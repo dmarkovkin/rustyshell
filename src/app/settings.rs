@@ -39,7 +39,7 @@ pub enum SettingsMessage {
     BrowsePath,
     PathPicked(Result<Option<PathBuf>, String>),
     RemovePath(PathBuf),
-    /// Has Claude Code report its usage for the status bar, or no longer.
+    /// Has Claude Code report its usage for the sidebar, or no longer.
     ClaudeUsage(bool),
     Program(String),
     AddProgram,

@@ -1,8 +1,9 @@
 //! Workspaces: starting, switching, removing, and surviving a restart.
 
+use crate::app::level_menu::Place;
 use super::*;
 use crate::app::icons::tool_id;
-use crate::app::tab_bar::{ENVIRONMENT, FILES};
+use crate::app::top_bar::{ENVIRONMENT, FILES};
 use std::time::{Duration, Instant};
 
 pub(super) fn with_workspaces(names: &[&str]) -> App {
@@ -20,6 +21,7 @@ pub(super) fn with_workspaces(names: &[&str]) -> App {
             env: Vec::new(),
             access: Default::default(),
             slot: 0,
+            collapsed: false,
         })
         .collect();
     store.save(&SavedState { workspaces, ..SavedState::default() }).expect("save");
@@ -134,8 +136,8 @@ fn workspaces_and_zoom_survive_a_restart() {
     let directory = std::env::temp_dir();
     let saved = SavedState {
         workspaces: vec![
-            WorkspaceRecord { id: 4, name: "a".to_owned(), directory: directory.clone(), isolation: Isolation::Sandbox, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 },
-            WorkspaceRecord { id: 9, name: "b".to_owned(), directory, isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 },
+            WorkspaceRecord { id: 4, name: "a".to_owned(), directory: directory.clone(), isolation: Isolation::Sandbox, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false },
+            WorkspaceRecord { id: 9, name: "b".to_owned(), directory, isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false },
         ],
         ..SavedState::default()
     };
@@ -184,7 +186,7 @@ fn project() -> std::path::PathBuf {
 
 fn with_project() -> App {
     let store = temporary_store();
-    let record = WorkspaceRecord { id: 1, name: "p".to_owned(), directory: project(), isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 };
+    let record = WorkspaceRecord { id: 1, name: "p".to_owned(), directory: project(), isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false };
     let state = SavedState { workspaces: vec![record], ..SavedState::default() };
     store.save(&state).expect("save");
     App::new(Launch::default(), store)
@@ -311,11 +313,11 @@ fn screen_of(app: &App) -> String {
 #[test]
 fn the_icon_opens_a_menu_and_changes_nothing_by_itself() {
     let mut app = with_project();
-    let _ = app.update(Message::ToggleLevelMenu(1));
-    assert_eq!(app.level_menu, Some(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
+    assert_eq!(app.level_menu.map(|menu| menu.workspace), Some(1));
     assert_eq!(app.workspaces[0].record.isolation, Isolation::Full);
     assert!(app.keyboard_is_free());
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     assert_eq!(app.level_menu, None);
 }
 
@@ -324,7 +326,7 @@ fn the_icon_opens_a_menu_and_changes_nothing_by_itself() {
 fn choosing_a_level_in_the_menu_restarts_the_terminals() {
     let mut app = with_project();
     let first = app.active_terminal().expect("terminal").id();
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply_and_run(&mut app, |ui| {
         ui.click("offline").expect("menu item");
     });
@@ -342,9 +344,57 @@ fn choosing_the_current_level_keeps_the_terminals() {
 }
 
 #[test]
+fn the_menu_opens_below_the_shield_that_was_pressed_and_closes_with_a_click_elsewhere() {
+    let mut app = with_workspaces(&["one", "two"]);
+    let warning = |app: &App| ui(app).find("Changing restarts its terminals.").map(|found| found.bounds());
+    for (place, in_sidebar) in [(Place::TopBar, false), (Place::Sidebar, true)] {
+        let _ = app.update(Message::ToggleLevelMenu(1, place));
+        let bounds = warning(&app).expect("the menu");
+        assert_eq!(bounds.x < SIDEBAR_WIDTH, in_sidebar, "{place:?} {bounds:?}");
+        assert!(bounds.y < 400.0, "{bounds:?}");
+        apply(&mut app, |ui| {
+            ui.point_at(Point::new(900.0, 700.0));
+            ui.simulate(iced_test::simulator::click());
+        });
+        assert_eq!(app.level_menu, None);
+    }
+    // The top bar has no shield of a workspace that is not on screen.
+    let _ = app.update(Message::ToggleLevelMenu(2, Place::TopBar));
+    assert!(app.workspaces[1].tabs.is_none());
+    assert!(app.popup().is_some_and(|(_, place)| place == Place::Sidebar));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_access_settings_open_where_the_menu_was() {
+    let mut app = with_project();
+    app.workspaces[0].record.isolation = Isolation::Sandbox;
+    for place in [Place::TopBar, Place::Sidebar] {
+        let _ = app.update(Message::ToggleLevelMenu(1, place));
+        apply(&mut app, |ui| {
+            ui.click("access…").expect("the access item");
+        });
+        assert!(app.popup().is_some_and(|(_, at)| at == place));
+        assert!(ui(&app).find("Docker").is_ok());
+        let _ = app.update(Message::Escape);
+        assert!(app.access_dialog.is_none());
+    }
+}
+
+#[test]
+fn the_ssh_form_opens_among_the_bookmarks() {
+    let mut app = with_workspaces(&["one", "two"]);
+    let _ = app.update(Message::StartAddSsh);
+    let mut view = ui(&app);
+    let heading = view.find("SSH").expect("heading").bounds();
+    let form = view.find("Passwords are never saved.").expect("form").bounds();
+    assert!(form.y > heading.y, "{heading:?} {form:?}");
+}
+
+#[test]
 fn a_running_workspace_warns_in_the_menu() {
     let mut app = with_project();
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     assert!(ui(&app).find("Changing restarts its terminals.").is_ok());
 }
 
@@ -390,7 +440,7 @@ fn sandboxes_are_refused_where_they_cannot_run() {
         return;
     }
     let mut app = with_project();
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     assert!(ui(&app).find("sandbox").is_err(), "the menu offers only what runs here");
     run(&mut app, Message::SetIsolation { workspace: 1, level: Isolation::Sandbox });
     assert!(app.workspaces[0].tabs.is_none(), "never falls back to an unisolated terminal");
@@ -422,6 +472,7 @@ fn a_sandbox_that_cannot_start_opens_no_terminal() {
         env: Vec::new(),
         access: Default::default(),
         slot: 0,
+        collapsed: false,
     };
     let state = SavedState { workspaces: vec![record], ..SavedState::default() };
     store.save(&state).expect("save");
@@ -626,14 +677,29 @@ fn the_path_input_stays_put_while_suggestions_appear() {
 }
 
 #[test]
-fn bookmarks_keep_the_bottom_quarter() {
-    let mut app = with_workspaces(&["one"]);
+fn bookmarks_follow_the_workspaces() {
+    let mut app = with_workspaces(&["one", "two"]);
     add_bookmark(&mut app, "me@127.0.0.1:1");
     let mut view = ui(&app);
+    let last = view.find("two").expect("the last workspace").bounds();
     let heading = view.find("SSH").expect("bookmark heading").bounds();
-    let folders = view.find("Workspaces").expect("folder heading").bounds();
-    assert!(folders.y < 80.0, "{folders:?}");
-    assert!(heading.y > 400.0, "{heading:?}");
+    assert!(heading.y > last.y && heading.y < last.y + 80.0, "{last:?} {heading:?}");
+}
+
+#[test]
+fn a_folded_workspace_hides_its_terminals_and_stays_so() {
+    let mut app = with_workspaces(&["one"]);
+    app.active_tabs_mut().expect("tabs").active_mut().title = "server".to_owned();
+    let listed = |app: &App| {
+        // The top bar names the shown terminal too, so only what lies in the sidebar counts.
+        ui(app).find("server").is_ok_and(|found| found.bounds().x < SIDEBAR_WIDTH)
+    };
+    assert!(listed(&app));
+    let _ = app.update(Message::ToggleCollapsed(1));
+    assert!(!listed(&app));
+    assert!(app.store.load().workspaces[0].collapsed);
+    let _ = app.update(Message::ToggleCollapsed(1));
+    assert!(listed(&app));
 }
 
 #[test]
@@ -850,7 +916,7 @@ fn repository() -> std::path::PathBuf {
 
 pub(super) fn with_repository(isolation: Isolation) -> App {
     let store = temporary_store();
-    let record = WorkspaceRecord { id: 1, name: "repo".to_owned(), directory: repository(), isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 };
+    let record = WorkspaceRecord { id: 1, name: "repo".to_owned(), directory: repository(), isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false };
     store.save(&SavedState { workspaces: vec![record], ..SavedState::default() }).expect("save");
     if isolation != Isolation::Full {
         // In a home without this folder fish spends its first seconds reading every manual page.
@@ -1349,7 +1415,7 @@ fn docker_reaches_a_sandbox_through_its_proxy_and_stops_with_it() {
     use super::super::access::AccessMessage;
     let mut app = with_project();
     app.workspaces[0].record.isolation = Isolation::Sandbox;
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply(&mut app, |ui| {
         ui.click("access…").expect("the access item under the levels");
     });
@@ -1424,7 +1490,7 @@ fn the_docker_proxy_ends_with_the_last_terminal() {
 #[test]
 fn access_changed_under_running_terminals_offers_their_restart() {
     let mut app = with_project();
-    let _ = app.update(Message::ToggleLevelMenu(1));
+    let _ = app.update(Message::ToggleLevelMenu(1, Place::TopBar));
     apply_and_run(&mut app, |ui| {
         ui.click("offline").expect("menu item");
     });

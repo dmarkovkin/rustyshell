@@ -289,7 +289,7 @@ pub fn arguments(policy: &Policy<'_>) -> Result<Vec<String>, String> {
         add(&mut arguments, &["--ro-bind", text(mount.command)?, &command]);
         let usage_command = format!("{}/{}", link::SANDBOX_BIN, crate::usage::COMMAND);
         add(&mut arguments, &["--ro-bind", text(mount.command)?, &usage_command]);
-        // The one place there a sandbox may write: its Claude Code's usage, for the status bar.
+        // The one place there a sandbox may write: its Claude Code's usage, for the sidebar.
         let usage = format!("{}/{}", link::SANDBOX_FOLDER, crate::usage::FOLDER);
         add(&mut arguments, &["--bind-try", text(&mount.folder.join(crate::usage::FOLDER))?, &usage]);
     }

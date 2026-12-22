@@ -115,6 +115,20 @@ impl App {
         self.save();
     }
 
+    /// Shows a terminal, whichever workspace it belongs to.
+    fn focus_tab(&mut self, id: TerminalId) -> Task<Message> {
+        let Some((workspace, tab)) = self.locate(id) else { return Task::none() };
+        let other = self.active != Some(workspace);
+        if other {
+            self.select_workspace(workspace);
+        }
+        if let Some(tabs) = self.active_tabs_mut() {
+            tabs.select(tab);
+        }
+        self.sync_visibility();
+        if other { Task::batch([self.refresh_git(workspace), self.history_if_shown()]) } else { Task::none() }
+    }
+
     pub(super) fn step_workspace(&mut self, forward: bool) {
         let count = self.workspaces.len();
         if count == 0 {
@@ -238,19 +252,27 @@ impl App {
                 self.close_forms();
                 self.open_terminal(Launch::default());
             }
+            Message::NewTabIn(id) => {
+                let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) else { return Task::none() };
+                self.close_forms();
+                // Choosing a workspace without terminals opens its first one.
+                let running = self.workspaces[index].tabs.is_some();
+                self.select_workspace(index);
+                if running {
+                    self.open_terminal(Launch::default());
+                }
+                return Task::batch([self.refresh_git(index), self.history_if_shown()]);
+            }
+            Message::ToggleCollapsed(id) => {
+                if let Some(item) = self.workspaces.iter_mut().find(|item| item.record.id == id) {
+                    item.record.collapsed = !item.record.collapsed;
+                    self.save();
+                }
+            }
             Message::CloseTab(id) => self.close_tab_by_user(id),
             Message::FocusTab(id) => {
                 self.close_forms();
-                self.focus_tab(id);
-            }
-            Message::SelectTab(id) => {
-                self.close_forms();
-                if let Some((_, index)) = self.locate(id)
-                    && let Some(tabs) = self.active_tabs_mut()
-                {
-                    tabs.select(index);
-                }
-                self.sync_visibility();
+                return self.focus_tab(id);
             }
             Message::SelectWorkspace(id) => {
                 let index = self.workspaces.iter().position(|workspace| workspace.record.id == id);
@@ -305,7 +327,7 @@ impl App {
                     form.error = None;
                 }
             }
-            Message::ToggleLevelMenu(id) => self.toggle_level_menu(id),
+            Message::ToggleLevelMenu(id, place) => self.toggle_level_menu(id, place),
             Message::Access(message) => return self.access_message(message),
             Message::OpenEnvDialog => return self.open_env_dialog(),
             Message::EnvInputChanged(text) => {
@@ -335,6 +357,8 @@ impl App {
             Message::SetGitView(view) => {
                 if let Some(panel) = self.active_panel_mut() {
                     panel.git_view = view;
+                    panel.mode = PanelMode::Git;
+                    panel.search = None;
                 }
                 return self.history_if_shown();
             }
@@ -429,8 +453,8 @@ impl App {
                 }
                 self.usage = usage;
             }
-            // The marks take their look from the clock; the message only has them drawn again.
-            Message::Pulse => {}
+            // The times come from the clock; the message only has them drawn again.
+            Message::Tick => {}
             Message::OpenExternally => {
                 let selected = self.active_workspace().and_then(|item| item.files.as_ref()).and_then(|panel| panel.tree.selected()).map(std::path::Path::to_path_buf);
                 if let Some(path) = selected {

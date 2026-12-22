@@ -13,7 +13,7 @@ use crate::terminal::frame::Style;
 const HEADING_COLOR: Rgb = Rgb { r: 0xd1, g: 0x9a, b: 0x66 };
 const LINK_COLOR: Rgb = Rgb { r: 0x61, g: 0xaf, b: 0xef };
 const CODE_COLOR: Rgb = Rgb { r: 0xe5, g: 0xc0, b: 0x7b };
-const CODE_BACKGROUND: Rgb = Rgb { r: 0x21, g: 0x25, b: 0x2b };
+const CODE_BACKGROUND: Rgb = Rgb { r: 0x15, g: 0x17, b: 0x1b };
 const MUTED: Style = colored(MUTED_COLOR);
 const RULE_WIDTH: usize = 40;
 

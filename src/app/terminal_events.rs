@@ -47,6 +47,47 @@ fn without_mark(title: &str) -> &str {
     }
 }
 
+/// The name of this computer, as shells put it in titles.
+fn host_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            let mut name = [0_u8; 256];
+            // SAFETY: the buffer is as long as the call is told, and stays alive during it.
+            let read = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
+            let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
+            if read == 0 { String::from_utf8_lossy(&name[..end]).into_owned() } else { String::new() }
+        }
+        #[cfg(not(unix))]
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    })
+}
+
+/// A shell's title without the user, who is known: `me@host:~/project` becomes `~/project`. The
+/// host stays unless it is `here`, as after `ssh` to another one it tells where one is.
+fn without_user(title: &str, here: impl Fn(&str) -> bool) -> String {
+    let word = |part: &str| !part.is_empty() && part.chars().all(|character| character.is_alphanumeric() || "._-".contains(character));
+    let Some((user, rest)) = title.split_once('@') else { return title.to_owned() };
+    let (host, place) = rest.split_once(':').unwrap_or((rest, ""));
+    if !word(user) || !word(host) {
+        return title.to_owned();
+    }
+    match place.trim() {
+        "" => host.to_owned(),
+        place if here(host) => place.to_owned(),
+        place => format!("{host}: {place}"),
+    }
+}
+
+/// A title that begins with the home folder, which has the user's name in it, begins with `~`.
+fn with_short_home(title: String, home: Option<&str>) -> String {
+    match home.filter(|home| !home.is_empty()).and_then(|home| title.strip_prefix(home)) {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\', ' ']) => format!("~{rest}"),
+        _ => title,
+    }
+}
+
 impl App {
     /// The workspace and tab position of a terminal.
     pub(super) fn locate(&self, id: TerminalId) -> Option<(usize, usize)> {
@@ -153,13 +194,18 @@ impl App {
         }
         let Some((workspace, index)) = self.locate(id) else { return };
         let colors = self.colors;
+        // A bookmark's name says where it leads, and a sandbox calls itself by a name of its own.
+        let remote = self.workspaces[workspace].record.ssh.is_some();
+        let here = |host: &str| remote || host == "localhost" || host == "sandbox" || host.split('.').next() == host_name().split('.').next();
         let Some(tabs) = &mut self.workspaces[workspace].tabs else { return };
         let tab = tabs.get_mut(index);
         match event {
             Event::Wakeup => tab.terminal.acknowledge_wakeup(),
             // A program names its tab, and may try any length.
             Event::Title(title) => {
-                tab.title = without_mark(&title).chars().filter(|character| !character.is_control()).take(MAX_TITLE).collect();
+                let title: String = without_mark(&title).chars().filter(|character| !character.is_control()).take(MAX_TITLE).collect();
+                let home = crate::sandbox::real_home();
+                tab.title = with_short_home(without_user(&title, here), home.as_deref().and_then(std::path::Path::to_str));
             }
             Event::ResetTitle => tab.title.clone_from(&tab.shell),
             event => tab.terminal.answer(event, colors),
@@ -251,7 +297,28 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::without_mark;
+    use super::{with_short_home, without_mark, without_user};
+
+    #[test]
+    fn a_title_loses_the_user() {
+        let title = |title: &str| without_user(title, |host| host == "desk");
+        assert_eq!(title("me@desk:~/project"), "~/project");
+        assert_eq!(title("me@desk: ~/project"), "~/project");
+        assert_eq!(title("me@desk"), "desk");
+        assert_eq!(title("root@prod.example.com: /etc"), "prod.example.com: /etc", "another computer is named");
+        assert_eq!(title("vim me@desk:notes"), "vim me@desk:notes");
+        assert_eq!(title("~/project"), "~/project");
+        assert_eq!(title("@desk:~"), "@desk:~");
+    }
+
+    #[test]
+    fn a_title_that_begins_with_the_home_folder_is_short() {
+        let title = |title: &str| with_short_home(title.to_owned(), Some("/home/me"));
+        assert_eq!(title("/home/me/project"), "~/project");
+        assert_eq!(title("/home/me"), "~");
+        assert_eq!(title("/home/mel/project"), "/home/mel/project");
+        assert_eq!(title("vim /home/me/x"), "vim /home/me/x");
+    }
 
     #[test]
     fn a_title_loses_the_mark_before_it() {

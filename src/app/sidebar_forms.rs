@@ -84,7 +84,7 @@ pub fn add_form(form: &AddForm) -> Element<'_, Message> {
     if !form.suggestions.is_empty() {
         items = items.push(suggestions(form));
     }
-    container(items).padding([4, 10]).into()
+    container(items).padding(iced::Padding { bottom: 12.0, ..iced::Padding::ZERO }).into()
 }
 
 /// The folders the keys come from: `~/.ssh`, which is always there, and those the user added.
@@ -146,5 +146,5 @@ pub fn ssh_form<'a>(form: &'a SshForm, folders: &'a [PathBuf]) -> Element<'a, Me
     if let Some(error) = &form.error {
         items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
     }
-    container(items.push(form_actions(Message::SubmitSsh))).padding([4, 10]).into()
+    container(items.push(form_actions(Message::SubmitSsh))).padding(iced::Padding { bottom: 12.0, ..iced::Padding::ZERO }).into()
 }

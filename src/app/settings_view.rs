@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Font, Length};
 
 use super::Message;
@@ -59,7 +59,7 @@ fn shell_section<'a>(dialog: &'a SettingsDialog, current: &Current<'_>) -> Eleme
         .on_submit(send(SettingsMessage::UseCustom));
     let apply = button(text("use").size(TEXT_SIZE)).padding([6, 12]).style(style::plain).on_press(send(SettingsMessage::UseCustom));
     column![
-        section("Shell", "New tabs start with it; open tabs keep theirs. Pull and commit return to it."),
+        section("Shell", "New terminals start with it; open ones keep theirs. Pull and commit return to it."),
         row(choices).spacing(4).wrap(),
         row![custom, apply].spacing(4).align_y(Alignment::Center),
     ]
@@ -93,7 +93,7 @@ fn font_section<'a>(dialog: &'a SettingsDialog, current: &Current<'_>) -> Elemen
     .align_y(Alignment::Center);
     column![
         section("Font", "For terminals and file previews."),
-        container(scrollable(list)).height(FONT_LIST_HEIGHT).style(style::card(style::PANEL, style::LINE)).padding(4),
+        container(style::scroll(list)).height(FONT_LIST_HEIGHT).style(style::card(style::PANEL, style::LINE)).padding(4),
         sizes,
     ]
     .spacing(8)
@@ -115,7 +115,7 @@ fn frame_section<'a>(current: &Current<'_>) -> Element<'a, Message> {
     column![
         section(
             "Window frame",
-            "Built in, the window's buttons sit at the end of the tab bar and the bar's empty part moves the window; \
+            "Built in, the window's buttons sit at the end of the top bar and its title moves the window; \
              a double click there maximizes it. The system's frame adds its own title bar.",
         ),
         row![choice("system", false), choice("built in", true)].spacing(4),
@@ -156,8 +156,8 @@ fn claude_section<'a>(current: &Current<'_>) -> Element<'a, Message> {
     column![
         section(
             "Claude Code usage",
-            "The status bar shows the subscription's limits and the context of the Claude Code in the shown terminal, \
-             and a terminal's mark turns blue while its Claude Code waits for your answer. For that its settings get \
+            "The bottom of the sidebar shows the subscription's limits, with the context of the Claude Code in the shown \
+             terminal on hover, and a terminal is pointed out while its Claude Code waits for your answer. For that its settings get \
              a status line command and hooks, here and in the sandboxes; a status line and hooks you set yourself stay.",
         ),
         row![choice("off", false), choice("on", true)].spacing(4),
@@ -216,6 +216,6 @@ pub fn settings_dialog<'a>(dialog: &'a SettingsDialog, current: Current<'a>) -> 
     if let Some(error) = &dialog.error {
         items = items.push(text(error.as_str()).size(SMALL_TEXT_SIZE).color(ERROR));
     }
-    let content = items.push(scrollable(body.padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Shrink));
+    let content = items.push(style::scroll(body.padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Shrink));
     modal(container(content).max_height(MAX_HEIGHT).into(), WIDTH)
 }

@@ -1,5 +1,5 @@
-//! What the window shows: cards on a dark background. The sidebar is on the left; the tab bar,
-//! the terminal with the file panel beside it, and the status bar are on the right.
+//! What the window shows: the sidebar with every terminal on the left, and a card on the right
+//! with the top bar, the shown terminal and the file panel beside it.
 
 use iced::widget::{button, center, column, container, row, stack, text};
 use iced::{Alignment, Element, Length};
@@ -8,80 +8,37 @@ use super::commands_view::commands_dialog;
 use super::env_dialog::env_dialog;
 use super::file_panel::file_panel;
 use super::git_dialogs::{branch_dialog, commit_dialog, keys_dialog};
-use super::icons::{Icon, SMALL, icon};
-use super::pane_frame::PaneFrame;
+use super::pane_frame::{HAIRLINE, PaneFrame};
+use super::level_menu::{Place, Popup};
 use super::link_view::{LinkState, approval_dialog, link_dialog};
 use super::settings_view::{Current, settings_dialog};
-use super::sidebar::{SidebarState, short_path, sidebar};
+use super::sidebar::{SidebarState, sidebar};
 use super::resize::{Divider, handle};
-use super::status_bar::status_bar;
-use super::style::{self, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE};
-use super::tab_bar::{BarState, tab_bar, window_bar};
+use super::style::{self, ERROR, MUTED, TEXT_SIZE};
+use super::top_bar::{BAR_HEIGHT, BarState, top_bar};
 use super::window_frame::{close_dialog, edges};
-use super::{App, Message, Tab, Workspace};
+use super::{App, Message};
 use crate::ssh::SshBookmark;
 use crate::preview::selection::Held;
 use crate::terminal::view::{Action, TerminalView};
 
-/// The space between cards and around them.
+/// The space around the sidebar and the card, and between the card's parts.
 pub const GAP: f32 = 6.0;
-/// Keeps a pane's content, whose rows are square, clear of its round corners.
+/// Keeps the card's content, whose rows are square, clear of its round corners.
 pub const PANE_INSET: f32 = 4.0;
-/// The line above a terminal that names its shell and folder.
-pub const HEADER_HEIGHT: f32 = 24.0;
-pub const BAR_PADDING: f32 = 4.0;
 /// How wide a workspace's error may run before it wraps.
 const ERROR_WIDTH: f32 = 560.0;
 
-fn pane(content: Element<'_, Message>) -> Element<'_, Message> {
-    container(content)
-        .padding(PANE_INSET)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(style::pane)
-        .into()
-}
-
-/// The terminal's pane: the same look, but only its edge is drawn, see [`PaneFrame`]. The
-/// header and the terminal fill what is inside.
-fn terminal_pane<'a>(header: Element<'a, Message>, terminal: Element<'a, Message>) -> Element<'a, Message> {
-    let header = container(header).width(Length::Fill).style(|_| container::background(style::BASE));
-    let content = container(column![header, terminal]).padding(PANE_INSET).width(Length::Fill).height(Length::Fill);
-    stack![PaneFrame::new(PANE_INSET), content].width(Length::Fill).height(Length::Fill).into()
-}
-
-/// The shell and the folder. The level is in the status bar.
-fn pane_header<'a>(workspace: &'a Workspace, tab: &'a Tab) -> Element<'a, Message> {
-    let record = &workspace.record;
-    let place = record.ssh.as_ref().map_or_else(|| short_path(&record.directory), SshBookmark::label);
-    let mut header = row![
-        icon(Icon::Terminal, SMALL, FAINT),
-        text(&tab.shell).size(SMALL_TEXT_SIZE).color(TEXT),
-        container(text(place).size(SMALL_TEXT_SIZE).color(FAINT).wrapping(text::Wrapping::None)).clip(true).width(Length::Fill),
-    ];
-    if let Some(code) = tab.failed {
-        header = header.push(text(format!("ssh failed (exit code {code})")).size(SMALL_TEXT_SIZE).color(ERROR));
-    }
-    header
-    .spacing(7)
-    .padding([0, 6])
-    .height(HEADER_HEIGHT)
-    .align_y(Alignment::Center)
-    .into()
+/// A part of the card that does not fill itself, unlike the terminal.
+fn filled(content: Element<'_, Message>) -> Element<'_, Message> {
+    container(content).width(Length::Fill).height(Length::Fill).style(|_| container::background(style::BASE)).into()
 }
 
 impl App {
-    /// The group colors of each workspace's linked tabs, for the sidebar.
-    pub(super) fn linked_workspaces(&self) -> std::collections::HashMap<u64, Vec<u8>> {
-        self.workspaces
-            .iter()
-            .filter_map(|workspace| {
-                let mut colors: Vec<u8> = workspace.tabs.iter().flat_map(|tabs| tabs.iter()).filter_map(|tab| self.link_color(tab.id)).collect();
-                colors.sort_unstable();
-                colors.dedup();
-                (!colors.is_empty()).then_some((workspace.record.id, colors))
-            })
-            .collect()
+    /// The group color of each linked tab, for the sidebar.
+    pub(super) fn linked_tabs(&self) -> std::collections::HashMap<crate::terminal::TerminalId, u8> {
+        let tabs = self.workspaces.iter().filter_map(|workspace| workspace.tabs.as_ref()).flat_map(crate::tabs::Tabs::iter);
+        tabs.filter_map(|tab| Some((tab.id, self.link_color(tab.id)?))).collect()
     }
 
     fn link_window(&self, id: crate::terminal::TerminalId) -> Option<Element<'_, Message>> {
@@ -119,61 +76,44 @@ impl App {
         center(lines).into()
     }
 
-    /// The tab bar, the terminal and, when open, the file panel.
-    fn workspace_content(&self) -> Element<'_, Message> {
+    /// The terminal and, when open, the file panel, or how to start when no terminal runs. Also
+    /// the gap between the two, as the card's frame draws it.
+    fn workspace_content(&self) -> (Element<'_, Message>, Option<(f32, f32)>) {
         let Some((workspace, tabs)) = self.active_workspace().and_then(|item| Some((item, item.tabs.as_ref()?))) else {
-            if !self.own_frame() {
-                return pane(self.placeholder());
-            }
-            let bar = container(window_bar(&self.window)).padding(BAR_PADDING).style(style::chrome);
-            return column![bar, pane(self.placeholder())].spacing(GAP).into();
+            return (filled(self.placeholder()), None);
         };
-        let local = workspace.record.ssh.is_none();
-        let tab = tabs.active();
         // Made anew with each view, so a preview no longer shown holds no selection.
         let held = Held::default();
-        let terminal = TerminalView::new(&tab.terminal, self.font_size, self.font, self.scale, self.keyboard_is_free(), self.colors)
+        let terminal = TerminalView::new(&tabs.active().terminal, self.font_size, self.font, self.scale, self.keyboard_is_free(), self.colors)
             .beside(held.clone());
         let view: Element<'_, Action> = terminal.into();
-        let terminal = terminal_pane(pane_header(workspace, tab), view.map(Message::View));
-        let mut panes = row![terminal];
-        if self.files_open && local {
-            let panel = container(pane(file_panel(workspace, &self.folder_programs, self.font, self.scale, &held))).width(self.files_width);
-            panes = row![container(panes).width(Length::Fill), handle(Divider::Files), panel];
+        let terminal = view.map(Message::View);
+        if !self.files_open || workspace.record.ssh.is_some() {
+            return (terminal, None);
         }
-        let linked = tabs.iter().filter_map(|tab| Some((tab.id, self.link_color(tab.id)?))).collect();
-        let frame = self.own_frame().then_some(&self.window);
-        let bar = tab_bar(tabs, BarState { local, files_open: self.files_open, renaming: self.renaming.as_ref(), linked, frame });
-        column![container(bar).padding(BAR_PADDING).style(style::chrome), container(panes).height(Length::Fill)]
-            .spacing(GAP)
-            .into()
+        let panel = container(filled(file_panel(workspace, &self.folder_programs, self.font, self.scale, &held))).width(self.files_width);
+        let content = row![container(terminal).width(Length::Fill), handle(Divider::Files), panel];
+        (content.into(), Some((PANE_INSET + self.files_width, GAP)))
+    }
+
+    /// The card: its frame is only drawn where nothing else is, see [`PaneFrame`].
+    fn card<'a>(&'a self, popup: Option<Popup<'a>>) -> Element<'a, Message> {
+        let (body, gap) = self.workspace_content();
+        let bar = top_bar(BarState {
+            workspace: self.active_workspace(),
+            files_open: self.files_open,
+            popup,
+            notice: self.notice.as_deref(),
+            frame: self.own_frame().then_some(&self.window),
+        });
+        let body = container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(iced::Padding { top: HAIRLINE, right: PANE_INSET, bottom: PANE_INSET, left: PANE_INSET });
+        stack![PaneFrame { inset: PANE_INSET, bar: BAR_HEIGHT, gap }, column![bar, body]].width(Length::Fill).height(Length::Fill).into()
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let list = sidebar(
-            &self.workspaces,
-            &SidebarState {
-                active: self.active,
-                confirming_removal: self.confirming_removal,
-                level_menu: self.level_menu,
-                add_form: self.add_form.as_ref(),
-                ssh_form: self.ssh_form.as_ref(),
-                ssh_key_folders: &self.ssh_key_folders,
-                shift: self.shift_held,
-                drag: self.slot_drag,
-                renaming: self.renaming.as_ref(),
-                linked: self.linked_workspaces(),
-            },
-            self.sidebar_width,
-        );
-        let main = column![container(self.workspace_content()).height(Length::Fill), status_bar(self.active_workspace(), self.notice.as_deref(), self.keep_awake.is_some(), &self.usage, self.active_terminal().map(crate::terminal::Terminal::id))]
-            .spacing(GAP)
-            .width(Length::Fill);
-        let window: Element<'_, Message> = container(row![list, handle(Divider::Sidebar), main])
-            .padding(GAP)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
         let find = |id: u64| self.workspaces.iter().find(|item| item.record.id == id);
         let dialog = if self.window.confirming_close {
             let (open, working) = self.open_terminals();
@@ -196,8 +136,6 @@ impl App {
             Some(settings_dialog(settings, current))
         } else if let Some(palette) = &self.palette {
             Some(commands_dialog(palette, &self.commands, &self.shown_commands()))
-        } else if let Some((workspace, dialog)) = self.access_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
-            Some(super::access_view::access_dialog(workspace, dialog))
         } else if let Some(workspace) = self.env_dialog.and_then(find) {
             Some(env_dialog(workspace, &self.env_input, &self.sandbox_read_only))
         } else if let Some((workspace, dialog)) = self.commit_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
@@ -209,6 +147,33 @@ impl App {
         } else {
             None
         };
+        // What drops from a button lies over everything, so it waits while a window is open.
+        let popup = self.popup().filter(|_| dialog.is_none());
+        let beside = |place: Place| popup.filter(|(_, at)| *at == place).map(|(popup, _)| popup);
+        let list = sidebar(
+            &self.workspaces,
+            &SidebarState {
+                active: self.active,
+                shown: self.active_terminal().map(crate::terminal::Terminal::id),
+                confirming_removal: self.confirming_removal,
+                popup: beside(Place::Sidebar),
+                add_form: self.add_form.as_ref(),
+                ssh_form: self.ssh_form.as_ref(),
+                ssh_key_folders: &self.ssh_key_folders,
+                shift: self.shift_held,
+                drag: self.slot_drag,
+                renaming: self.renaming.as_ref(),
+                linked: self.linked_tabs(),
+                usage: &self.usage,
+                awake: self.keep_awake.is_some(),
+            },
+            self.sidebar_width,
+        );
+        let window: Element<'_, Message> = container(row![list, handle(Divider::Sidebar), self.card(beside(Place::TopBar))])
+            .padding(GAP)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
         // The edges stay over dialogs too, as the system's frame would.
         let edges = (self.own_frame() && !self.window.maximized).then(edges);
         match (dialog, edges) {

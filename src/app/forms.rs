@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use iced::Task;
 use iced::widget::operation;
 
+use super::level_menu::{LevelMenu, Place};
 use super::file_panel::{Search, search_input_id};
 use super::env_dialog::env_input_id;
 use super::sidebar_forms::{path_input_id, ssh_input_id};
@@ -126,7 +127,7 @@ impl App {
         self.close_forms();
         let keys = ssh_keys(&self.ssh_key_folders);
         self.ssh_form = Some(SshForm { target: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None });
-        operation::focus(ssh_input_id())
+        Task::batch([operation::focus(ssh_input_id()), super::sidebar::reveal_ssh_form()])
     }
 
     /// Adds a folder whose keys the SSH form offers, from now on for every new bookmark.
@@ -181,11 +182,12 @@ impl App {
         }
     }
 
-    /// Opens or closes the list of levels under a workspace.
-    pub(super) fn toggle_level_menu(&mut self, id: u64) {
-        let open = self.level_menu == Some(id);
+    /// Opens or closes the menu of levels at the shield that was pressed.
+    pub(super) fn toggle_level_menu(&mut self, workspace: u64, place: Place) {
+        let menu = Some(LevelMenu { workspace, place });
+        let open = self.level_menu == menu;
         self.close_forms();
-        self.level_menu = (!open).then_some(id);
+        self.level_menu = menu.filter(|_| !open);
     }
 
     /// Opens the active workspace's environment.
@@ -317,7 +319,7 @@ impl App {
         let id = self.next_workspace;
         self.next_workspace += 1;
         let slot = super::slots::next_slot(&self.workspaces, ssh.is_some());
-        let record = WorkspaceRecord { id, name, directory, isolation, ssh, env: Vec::new(), access: Default::default(), slot };
+        let record = WorkspaceRecord { id, name, directory, isolation, ssh, env: Vec::new(), access: Default::default(), slot, collapsed: false };
         self.workspaces.push(Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None });
         self.arrange();
         if let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) {

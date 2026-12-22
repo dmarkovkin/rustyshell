@@ -56,6 +56,7 @@ fn sample() -> SavedState {
             env: Vec::new(),
             access: Default::default(),
             slot: 3,
+            collapsed: false,
         }],
     }
 }

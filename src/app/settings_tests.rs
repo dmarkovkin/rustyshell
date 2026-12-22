@@ -13,7 +13,7 @@ fn send(app: &mut App, message: SettingsMessage) {
 fn the_sidebar_opens_the_settings() {
     let mut app = app("cat");
     apply(&mut app, |ui| {
-        ui.click(SETTINGS).expect("settings button");
+        ui.click(tool_id(SETTINGS)).expect("settings button");
     });
     assert!(app.settings.is_some());
     assert!(!app.keyboard_is_free());

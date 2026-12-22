@@ -52,6 +52,7 @@ impl<T> Tabs<T> {
         &mut self.items[index]
     }
 
+    #[cfg(test)]
     pub fn active_index(&self) -> usize {
         self.active
     }

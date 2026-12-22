@@ -22,7 +22,8 @@ pub enum Message {
     Terminal(TerminalEvent),
     View(Action),
     NewTab,
-    SelectTab(TerminalId),
+    /// Opens a terminal in a workspace, whichever is shown.
+    NewTabIn(u64),
     /// Shows a terminal of any workspace.
     FocusTab(TerminalId),
     CloseTab(TerminalId),
@@ -54,7 +55,9 @@ pub enum Message {
     SshFolderPicked(Result<Option<PathBuf>, String>),
     RemoveSshFolder(PathBuf),
     FormIsolation(Isolation),
-    ToggleLevelMenu(u64),
+    ToggleLevelMenu(u64, super::level_menu::Place),
+    /// Shows or hides a workspace's terminals in the sidebar.
+    ToggleCollapsed(u64),
     OpenEnvDialog,
     EnvInputChanged(String),
     AddVariable,
@@ -110,8 +113,8 @@ pub enum Message {
     Rename(RenameMessage),
     /// What the terminals' Claude Codes report now.
     Usage(crate::usage::Report),
-    /// Time to draw the marks of working terminals again, as they blink.
-    Pulse,
+    /// Time to show how long terminals have been working or waiting.
+    Tick,
     Link(LinkMessage),
     ToggleKeepAwake,
     Resize(super::resize::ResizeMessage),

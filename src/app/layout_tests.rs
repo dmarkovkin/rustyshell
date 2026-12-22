@@ -1,4 +1,4 @@
-//! The graph, the activity list and the status bar.
+//! The graph, the list of terminals and the top bar.
 
 use super::*;
 use crate::graph::{Graph, Scope};
@@ -37,15 +37,16 @@ fn choosing_the_current_branch_changes_the_scope() {
 }
 
 #[test]
-fn the_activity_list_shows_every_terminal_and_switches_to_it() {
+fn the_sidebar_lists_every_terminal_and_switches_to_it() {
     let mut app = super::workspaces::with_workspaces(&["one", "two"]);
     let _ = app.update(Message::SelectWorkspace(2));
-    let other = app.active_tabs().expect("tabs").active().id;
+    let tab = app.active_tabs_mut().expect("tabs").active_mut();
+    tab.title = "far-away".to_owned();
+    let other = tab.id;
     let _ = app.update(Message::SelectWorkspace(1));
-    let mut view = ui(&app);
-    assert!(view.find("Idle 2").is_ok(), "both terminals wait");
-    drop(view);
-    let _ = app.update(Message::FocusTab(other));
+    apply(&mut app, |ui| {
+        ui.click("far-away").expect("the other workspace's terminal");
+    });
     assert_eq!(app.active, Some(1));
     assert_eq!(app.active_tabs().expect("tabs").active().id, other);
 }
@@ -55,7 +56,7 @@ fn the_shell_and_the_level_are_named() {
     let app = app("cat");
     let mut view = ui(&app);
     assert!(view.find("sh").is_ok(), "the shell's name");
-    assert!(view.find("full").is_ok(), "the level, in the status bar");
+    assert!(view.find("full").is_ok(), "the level, in the top bar");
 }
 
 #[test]
@@ -125,7 +126,7 @@ fn ctrl_click_on_a_printed_path_asks_to_open_it() {
 #[test]
 fn keep_awake_is_offered_on_windows_only() {
     use crate::app::icons::tool_id;
-    use crate::app::status_bar::KEEP_AWAKE;
+    use crate::app::usage_view::KEEP_AWAKE;
     let mut app = app("cat");
     let shown = ui(&app).find(tool_id(KEEP_AWAKE)).is_ok();
     assert_eq!(shown, cfg!(windows));

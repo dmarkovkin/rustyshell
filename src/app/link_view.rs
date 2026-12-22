@@ -1,6 +1,6 @@
 //! The link window of a terminal, and the request to type that waits for the user.
 
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Color, Element, Font, Length};
 
 use super::Message;
@@ -102,7 +102,7 @@ pub fn link_dialog(state: LinkState<'_>) -> Element<'_, Message> {
         let list = column(state.candidates.iter().map(candidate_line)).spacing(2);
         items = items.push(column![
             text("Linked terminals can read and type into each other. A link is not passed on.").size(SMALL_TEXT_SIZE).color(FAINT),
-            container(scrollable(list)).max_height(LIST_HEIGHT).padding(4).style(style::card(PANEL, LINE)),
+            container(style::scroll(list)).max_height(LIST_HEIGHT).padding(4).style(style::card(PANEL, LINE)),
         ].spacing(6));
     }
     if let Some(error) = state.error {
@@ -136,7 +136,7 @@ pub fn approval_dialog(approval: &Approval, waiting: usize) -> Element<'_, Messa
     let title = text(format!("{} wants to type into {}", approval.from, approval.to)).size(TEXT_SIZE).color(BRIGHT);
     // The text scrolls inside the window, so its length never moves the buttons out of reach.
     let typed = text(crate::link::visible(&approval.text)).size(TEXT_SIZE).font(Font::MONOSPACE).color(TEXT).width(Length::Fill);
-    let typed = container(scrollable(typed)).max_height(APPROVAL_HEIGHT).padding(8).width(Length::Fill).style(style::card(PANEL, LINE));
+    let typed = container(style::scroll(typed)).max_height(APPROVAL_HEIGHT).padding(8).width(Length::Fill).style(style::card(PANEL, LINE));
     let note = text(approval_note(&approval.text, approval.enter)).size(SMALL_TEXT_SIZE).color(MUTED);
     let mut items = column![title, typed, note].spacing(10);
     if waiting > 1 {

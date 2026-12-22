@@ -10,18 +10,19 @@ use alacritty_terminal::index::{Column, Line};
 use iced::{Event, Font, Point, Renderer, Theme};
 use iced_test::{Simulator, simulator};
 
-use super::sidebar::SIDEBAR_WIDTH;
+use super::sidebar::{CLOSE_TAB, NEW_TAB, SIDEBAR_WIDTH};
 use super::icons::tool_id;
-use super::tab_bar::{BAR_HEIGHT, CLOSE_TAB, NEW_TAB};
-use super::view::{BAR_PADDING, GAP, HEADER_HEIGHT, PANE_INSET};
+use super::pane_frame::HAIRLINE;
+use super::top_bar::BAR_HEIGHT;
+use super::view::{GAP, PANE_INSET};
 use super::{App, Message};
 use crate::sandbox::Isolation;
 use crate::store::{SavedState, Store, WorkspaceRecord};
 use crate::terminal::view::{Action, cell_size};
 use crate::terminal::{Launch, TerminalEvent};
 
-/// The tab bar height plus the terminal padding.
-const GRID_TOP: f32 = GAP + BAR_HEIGHT + 2.0 * BAR_PADDING + GAP + PANE_INSET + HEADER_HEIGHT + 4.0;
+/// The top bar's height plus the terminal padding.
+const GRID_TOP: f32 = GAP + BAR_HEIGHT + HAIRLINE + 4.0;
 const GRID_LEFT: f32 = GAP + SIDEBAR_WIDTH + GAP + PANE_INSET + 4.0;
 const FONT_SIZE: f32 = 14.0;
 
@@ -42,6 +43,7 @@ fn app(script: &str) -> App {
         env: Vec::new(),
         access: Default::default(),
         slot: 0,
+        collapsed: false,
     };
     // The layout the tests measure is the one under the system's frame, on every system.
     store.save(&SavedState { workspaces: vec![workspace], own_frame: Some(false), ..SavedState::default() }).expect("save");
@@ -178,22 +180,38 @@ fn the_plus_button_opens_a_tab() {
 }
 
 #[test]
-fn tabs_shrink_so_the_plus_button_stays_in_the_window() {
+fn many_terminals_leave_the_settings_in_the_window() {
     let mut app = app("cat");
     for _ in 0..30 {
         app.open_terminal(Launch::default());
     }
     let mut ui = ui(&app);
-    let plus = ui.find(tool_id(NEW_TAB)).expect("plus button");
-    assert!(plus.visible_bounds().is_some_and(|bounds| bounds.width > 0.0), "{plus:?}");
+    let settings = ui.find(tool_id(super::sidebar::SETTINGS)).expect("settings button");
+    assert!(settings.visible_bounds().is_some_and(|bounds| bounds.width > 0.0), "{settings:?}");
 }
 
 #[test]
-fn a_single_tab_stays_compact() {
-    let app = app("cat");
-    let mut ui = ui(&app);
-    let close = ui.find(tool_id(CLOSE_TAB)).expect("close button");
-    assert!(close.bounds().x < SIDEBAR_WIDTH + 200.0, "{close:?}");
+fn a_new_terminal_opens_in_the_workspace_whose_button_was_pressed() {
+    let mut app = workspaces::with_workspaces(&["one", "two"]);
+    let _ = app.update(Message::NewTabIn(2));
+    assert_eq!(app.active, Some(1));
+    assert_eq!(app.active_tabs().expect("tabs").iter().count(), 1, "the first terminal of a stopped workspace");
+    let _ = app.update(Message::NewTabIn(1));
+    assert_eq!(app.active, Some(0));
+    assert_eq!(app.active_tabs().expect("tabs").iter().count(), 2);
+}
+
+#[test]
+fn terminals_of_the_same_name_show_their_numbers() {
+    let mut app = app("cat");
+    app.open_terminal(Launch::default());
+    let ids: Vec<_> = app.active_tabs().expect("tabs").iter().map(|tab| tab.id).collect();
+    for tab in app.active_tabs_mut().expect("tabs").iter_mut() {
+        tab.title = "same".to_owned();
+    }
+    assert!(ids.iter().all(|id| ui(&app).find(id.to_string().as_str()).is_ok()));
+    app.active_tabs_mut().expect("tabs").active_mut().title = "other".to_owned();
+    assert!(ids.iter().all(|id| ui(&app).find(id.to_string().as_str()).is_err()));
 }
 
 #[test]
@@ -214,9 +232,8 @@ fn clicking_a_tab_selects_it_and_keeps_its_screen() {
     app.active_tabs_mut().expect("tabs").active_mut().title = "second".to_owned();
     app.active_tabs_mut().expect("tabs").get_mut(0).title = "first".to_owned();
 
-    let first = app.active_tabs().expect("tabs").iter().next().expect("first").numbered_label();
     apply(&mut app, |ui| {
-        ui.click(first.as_str()).expect("first tab button, with its number");
+        ui.click("first").expect("the first terminal in the list");
     });
     assert_eq!(app.active_tabs().expect("tabs").active_index(), 0);
     assert!(screen(&app).contains("first-tab"));
@@ -341,7 +358,7 @@ fn hidden_tabs_take_the_new_size_with_the_shown_one() {
     settle(&mut app);
     // The panel narrows the terminal while the first tab is hidden.
     apply(&mut app, |ui| {
-        ui.click(tool_id(super::tab_bar::FILES)).expect("files button");
+        ui.click(tool_id(super::top_bar::FILES)).expect("files button");
     });
     settle(&mut app);
     let tabs = app.active_tabs().expect("tabs");
@@ -357,7 +374,7 @@ fn output_in_a_hidden_tab_marks_it_until_it_is_shown() {
     let program = (crate::git::script_shell(), vec!["-c".to_owned(), "read line; printf 'news\\n'; sleep 5".to_owned()]);
     app.open_terminal(Launch { program: Some(program), directory: None, env: Vec::new() });
     let second = app.active_tabs().expect("tabs").active().id;
-    let _ = app.update(Message::SelectTab(first));
+    let _ = app.update(Message::FocusTab(first));
     let tab = |app: &App, id| app.active_tabs().expect("tabs").iter().find(|tab| tab.id == id).map(|tab| (tab.status(), tab.terminal.unseen())).expect("tab");
     app.active_tabs().expect("tabs").iter().find(|tab| tab.id == second).expect("tab").terminal.send(b"\r".to_vec());
     let started = Instant::now();
@@ -368,7 +385,7 @@ fn output_in_a_hidden_tab_marks_it_until_it_is_shown() {
     assert_eq!(tab(&app, second).0, Status::Unseen);
     assert_eq!(app.workspaces[0].status(), Status::Unseen);
     assert_eq!(tab(&app, first).0, Status::Idle);
-    let _ = app.update(Message::SelectTab(second));
+    let _ = app.update(Message::FocusTab(second));
     assert_eq!(tab(&app, second).0, Status::Idle);
     assert_eq!(app.workspaces[0].status(), Status::Idle);
 }
@@ -518,7 +535,7 @@ fn selecting_a_tab_gives_the_keyboard_back_from_the_form() {
     app.open_terminal(Launch::default());
     let _ = app.update(Message::StartAddWorkspace);
     let id = app.active_tabs().expect("tabs").active().id;
-    let _ = app.update(Message::SelectTab(id));
+    let _ = app.update(Message::FocusTab(id));
     let messages = collect(&app, |ui| {
         ui.simulate([typed("a", Code::KeyA)]);
     });

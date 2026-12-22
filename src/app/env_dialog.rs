@@ -1,6 +1,6 @@
 //! The modal window that edits a workspace's environment variables.
 
-use iced::widget::{Id, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Id, button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::forms::EnvInput;
@@ -94,7 +94,7 @@ fn dialog<'a>(workspace: &'a Workspace, input: &'a EnvInput, read_only: &[PathBu
 
     let mut items = column![
         title,
-        scrollable(variables).height(Length::Shrink),
+        style::scroll(variables).height(Length::Shrink),
         row![field, add].spacing(4).align_y(Alignment::Center),
     ]
     .spacing(10);

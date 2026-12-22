@@ -8,8 +8,11 @@ use super::{App, Message};
 
 pub const DEFAULT_SIDEBAR: f32 = super::sidebar::SIDEBAR_WIDTH;
 pub const DEFAULT_FILES: f32 = 440.0;
-const SIDEBAR_RANGE: (f32, f32) = (180.0, 600.0);
-const FILES_RANGE: (f32, f32) = (260.0, 1600.0);
+/// The default before the sidebar listed the terminals. It was saved like a chosen width, and
+/// is too narrow for them.
+pub const FORMER_SIDEBAR: f32 = 250.0;
+const SIDEBAR_RANGE: (f32, f32) = (200.0, 600.0);
+const FILES_RANGE: (f32, f32) = (300.0, 1600.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Divider {

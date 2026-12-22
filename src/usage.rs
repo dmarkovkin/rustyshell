@@ -1,4 +1,4 @@
-//! Claude Code's subscription limits and context, for the status bar.
+//! Claude Code's subscription limits and context, for the sidebar.
 //!
 //! Claude Code tells these only to its status line command, as JSON on its input. With the
 //! user's consent that command is `rustyshell-usage`, which keeps the few numbers wanted
@@ -63,7 +63,7 @@ const REFRESH_SECONDS: u64 = 30;
 const FRESH: Duration = Duration::from_secs(75);
 /// Often, as a Claude Code that waits for an answer should show soon.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
-/// The status bar tells how long a limit has left, so it is drawn again this often at least.
+/// The sidebar tells how long a limit has left, so it is drawn again this often at least.
 const TELL_EVERY: Duration = Duration::from_secs(60);
 /// Times of starting over this near, in seconds, are of the same window of a limit.
 const SAME_WINDOW: i64 = 120;
@@ -222,7 +222,7 @@ fn read_asking(path: &Path) -> Option<u64> {
     text.trim().parse::<u64>().ok().filter(|time| *time > 0)
 }
 
-/// What the status bar shows. The limits are the subscription's, the same for every Claude
+/// What the sidebar shows. The limits are the subscription's, the same for every Claude
 /// Code that uses it, so there is one of each, whichever terminal is shown: see [`current`].
 /// The context is each session's own.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -305,7 +305,7 @@ pub fn watch(folder: PathBuf, stop: Arc<AtomicBool>, tell: impl Fn(Report) -> bo
             }
         }
     };
-    // Without the thread the status bar shows no numbers, and nothing else is lost.
+    // Without the thread the sidebar shows no numbers, and nothing else is lost.
     let _ = std::thread::Builder::new().spawn(look);
 }
 

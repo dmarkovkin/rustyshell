@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use iced::widget::{Id, button, checkbox, column, container, row, scrollable, text, text_input};
+use iced::widget::{Id, button, checkbox, column, container, row, text, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 use super::icons::{Icon, labeled_button, row_button};
@@ -161,7 +161,7 @@ fn files(dialog: &CommitDialog) -> Element<'_, Message> {
         .text_size(SMALL_TEXT_SIZE)
         .on_toggle(|_| Message::CommitToggleAll);
     let list = column(set.changes.iter().map(|change| file_row(change, !dialog.excluded.contains(&change.path)))).spacing(3);
-    let mut items = column![all, container(scrollable(list)).max_height(FILES_HEIGHT)].spacing(6);
+    let mut items = column![all, container(style::scroll(list)).max_height(FILES_HEIGHT)].spacing(6);
     if set.total > set.changes.len() {
         let rest = format!("and {} more, committed too", set.total - set.changes.len());
         items = items.push(text(rest).size(SMALL_TEXT_SIZE).color(FAINT));
@@ -190,7 +190,7 @@ pub fn branch_dialog<'a>(workspace: &'a Workspace, dialog: &'a BranchDialog) -> 
         Some(Ok(branches)) if branches.is_empty() => text("No branches yet.").size(SMALL_TEXT_SIZE).color(FAINT).into(),
         Some(Ok(branches)) => {
             let rows = branches.iter().map(|branch| branch_row(branch, !branch.remote && current == Some(branch.name.as_str())));
-            container(scrollable(column(rows).spacing(2))).max_height(BRANCHES_HEIGHT).into()
+            container(style::scroll(column(rows).spacing(2))).max_height(BRANCHES_HEIGHT).into()
         }
     };
     let input = text_input("new branch", &dialog.new_name)
@@ -243,7 +243,7 @@ pub fn keys_dialog<'a>(workspace: &'a Workspace, dialog: &'a KeysDialog) -> Elem
         let list: Element<'_, Message> = if dialog.keys.is_empty() {
             text("No keys yet.").size(SMALL_TEXT_SIZE).color(FAINT).into()
         } else {
-            scrollable(column(dialog.keys.iter().map(key_row)).spacing(4)).into()
+            style::scroll(column(dialog.keys.iter().map(key_row)).spacing(4)).into()
         };
         items = items.push(list).push(
             row![

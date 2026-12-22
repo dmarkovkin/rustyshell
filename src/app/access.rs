@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use iced::Task;
 
+use super::level_menu::Place;
 use super::{App, Message};
 use crate::folder_dialog::pick_folder;
 use crate::network_rules::Block;
@@ -12,6 +13,8 @@ use crate::sandbox::check_writable_folder;
 
 pub struct AccessDialog {
     pub workspace: u64,
+    /// Which of the workspace's shields it was opened from.
+    pub place: Place,
     pub path: String,
     /// A blocked address being typed.
     pub block: String,
@@ -80,8 +83,9 @@ fn blocked_address(typed: &str, existing: &[Block]) -> Result<Block, String> {
 impl App {
     pub(super) fn access_message(&mut self, message: AccessMessage) -> Task<Message> {
         if let AccessMessage::Open(workspace) = message {
+            let place = self.level_menu.map_or(Place::TopBar, |menu| menu.place);
             self.close_forms();
-            self.access_dialog = Some(AccessDialog { workspace, path: String::new(), block: String::new(), error: None, daemon: crate::docker::daemon(), changed: false });
+            self.access_dialog = Some(AccessDialog { workspace, place, path: String::new(), block: String::new(), error: None, daemon: crate::docker::daemon(), changed: false });
             return Task::none();
         }
         let Some(dialog) = &mut self.access_dialog else { return Task::none() };

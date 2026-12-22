@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ColorScheme {
-    /// One Dark, matching the window. Its plain blue is dark, so light text on it stays
+    /// One Dark. Its plain blue is dark, so light text on it stays
     /// readable, and bold text takes the bright colors.
     #[default]
     OneDark,
@@ -72,9 +72,9 @@ const TANGO: [Rgb; 16] = [
     rgb(0xee, 0xee, 0xec),
 ];
 
-const FOREGROUND: Rgb = rgb(0xab, 0xb2, 0xbf);
-pub const BACKGROUND: Rgb = rgb(0x28, 0x2c, 0x34);
-const CURSOR: Rgb = rgb(0x52, 0x8b, 0xff);
+const FOREGROUND: Rgb = rgb(0xc6, 0xcb, 0xd4);
+pub const BACKGROUND: Rgb = rgb(0x1d, 0x20, 0x25);
+const CURSOR: Rgb = rgb(0x7a, 0xb4, 0xf5);
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
     Rgb { r, g, b }

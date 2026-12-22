@@ -1,5 +1,5 @@
 //! The window's own frame, when the application draws it instead of the system: the buttons
-//! at the end of the tab bar, the bar's empty part to move the window by, and the edges to
+//! at the end of the top bar, the bar's title to move the window by, and the edges to
 //! resize it at. And the question before closing a window whose terminals still run.
 
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
@@ -17,10 +17,6 @@ const EDGE: f32 = 5.0;
 /// How far along an edge from a corner the corner resizes both ways.
 const CORNER: f32 = 14.0;
 const BUTTON_ICON: f32 = 14.0;
-/// The room the window's three buttons take.
-pub const CONTROLS_WIDTH: f32 = 3.0 * (BUTTON_ICON + 2.0 * BUTTON_PADDING_X) + 2.0 * CONTROLS_SPACING;
-/// What of the bar stays free to move the window by, however many tabs there are.
-pub const MIN_DRAG_WIDTH: f32 = 48.0;
 const BUTTON_PADDING_X: f32 = 14.0;
 const CONTROLS_SPACING: f32 = 2.0;
 const DIALOG_WIDTH: f32 = 420.0;
@@ -124,9 +120,9 @@ impl App {
     }
 }
 
-/// The bar's empty part, which moves the window as a title bar does.
-pub fn drag_area<'a>(state: &WindowState) -> Element<'a, Message> {
-    let mut area = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+/// The bar's title, which moves the window as a title bar does.
+pub fn drag_area<'a>(state: &WindowState, title: Element<'a, Message>) -> Element<'a, Message> {
+    let mut area = mouse_area(title)
         .on_press(send(WindowMessage::Press))
         .on_release(send(WindowMessage::Release))
         .on_double_click(send(WindowMessage::ToggleMaximize))

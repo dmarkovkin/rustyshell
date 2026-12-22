@@ -102,7 +102,7 @@ fn a_terminal_whose_claude_asks_waits_until_the_user_types_there() {
     let asking = |time: u64| Message::Usage(Report { asking: std::collections::HashMap::from([(id, time)]), ..Report::default() });
     let _ = app.update(asking(asked));
     assert_eq!(app.workspaces[0].status(), Status::Waiting);
-    assert!(ui(&app).find("Waiting for you 1").is_ok());
+    assert!(ui(&app).find("Waiting for your answer").is_err(), "the question itself is on screen");
     // Work beside the question does not hide it.
     app.handle_terminal_event(TerminalEvent::Activity { id, busy: true });
     assert_eq!(app.workspaces[0].status(), Status::Waiting);
@@ -111,7 +111,6 @@ fn a_terminal_whose_claude_asks_waits_until_the_user_types_there() {
     app.active_tabs_mut().expect("tabs").active_mut().typed = asked + 1;
     let _ = app.update(asking(asked));
     assert_eq!(app.workspaces[0].status(), Status::Idle);
-    assert!(ui(&app).find("Waiting for you 1").is_err());
     // The next question shows again, and Claude Code going on ends it.
     let _ = app.update(asking(asked + 5000));
     assert_eq!(app.workspaces[0].status(), Status::Waiting);
@@ -143,8 +142,8 @@ fn any_two_terminals_of_any_workspaces_can_be_linked() {
     assert!(candidates.iter().any(|candidate| candidate.id == ids[1] && candidate.workspace == "three"));
     link(&mut app, LinkMessage::Toggle(ids[1]));
     let _ = app.update(Message::Escape);
-    let linked = app.linked_workspaces();
-    assert!(linked.contains_key(&1) && linked.contains_key(&3) && !linked.contains_key(&2));
+    let linked = app.linked_tabs();
+    assert!(linked.len() == 2 && linked.get(&ids[0]) == linked.get(&ids[1]), "{linked:?}");
 }
 
 #[test]
@@ -170,25 +169,36 @@ fn a_chain_of_links_shares_one_color() {
     assert_eq!(color(&app, 0), color(&app, 1));
 }
 
+#[test]
+fn a_waiting_terminal_out_of_sight_is_pointed_out_and_opened() {
+    use crate::usage::Report;
+    let mut app = super::workspaces::with_workspaces(&["one", "two"]);
+    let _ = app.update(Message::SelectWorkspace(2));
+    let id = app.active_tabs().expect("tabs").active().id;
+    let _ = app.update(Message::SelectWorkspace(1));
+    let asked = crate::usage::now_millis() + 1000;
+    let _ = app.update(Message::Usage(Report { asking: std::collections::HashMap::from([(id, asked)]), ..Report::default() }));
+    apply(&mut app, |ui| {
+        ui.click("Waiting for your answer").expect("the notice on top");
+    });
+    assert_eq!(app.active, Some(1));
+    assert_eq!(app.active_tabs().expect("tabs").active().id, id);
+}
 
 #[test]
-fn the_status_bar_shows_the_subscriptions_limits_and_the_shown_terminals_context() {
+fn the_sidebar_shows_the_subscriptions_limits_whichever_terminal_is_shown() {
+    use crate::app::usage_view::USAGE;
     use crate::usage::{Limit, Report};
     let mut app = app("cat");
     let id = app.active_tabs().expect("tabs").active().id;
-    assert!(ui(&app).find("claude").is_err(), "no Claude Code, nothing shown");
-    let later = crate::usage::now() + 130 * 60 + 30;
-    let limits = Report { five_hour: Some(Limit { used: 41.6, resets_at: Some(later) }), seven_day: Some(Limit { used: 93.0, resets_at: None }), ..Report::default() };
-    let _ = app.update(Message::Usage(Report { context: std::collections::HashMap::from([(id, 61.0)]), ..limits.clone() }));
-    for part in ["claude", "5h 42%", "2h 10m left", "week 93%", "context 61%"] {
-        assert!(ui(&app).find(part).is_ok(), "{part}");
+    assert!(ui(&app).find(tool_id(USAGE)).is_err(), "no Claude Code, nothing shown");
+    let limits = Report { five_hour: Some(Limit { used: 41.6, resets_at: None }), seven_day: Some(Limit { used: 93.0, resets_at: None }), ..Report::default() };
+    for shown in [id, id + 1] {
+        let _ = app.update(Message::Usage(Report { context: std::collections::HashMap::from([(shown, 61.0)]), ..limits.clone() }));
+        assert!(ui(&app).find("5h 42%").is_ok() && ui(&app).find("week 93%").is_ok());
     }
-    // The limits are the subscription's, whichever terminal is shown; the context is another terminal's.
-    let _ = app.update(Message::Usage(Report { context: std::collections::HashMap::from([(id + 1, 61.0)]), ..limits }));
-    assert!(ui(&app).find("5h 42%").is_ok() && ui(&app).find("week 93%").is_ok());
-    assert!(ui(&app).find("context 61%").is_err());
     let _ = app.update(Message::Usage(Report::default()));
-    assert!(ui(&app).find("claude").is_err());
+    assert!(ui(&app).find(tool_id(USAGE)).is_err());
 }
 
 #[cfg(unix)]

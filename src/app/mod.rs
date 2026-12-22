@@ -2,7 +2,6 @@
 
 mod access;
 mod access_view;
-mod activity_list;
 mod commands;
 mod commands_view;
 mod env_dialog;
@@ -13,25 +12,29 @@ mod git_dialogs;
 mod graph_view;
 mod icons;
 mod launch;
+mod level_menu;
 mod link_view;
 mod links;
+mod list_view;
+mod marks;
 mod messages;
 mod printed_paths;
 mod rename;
 mod resize;
 mod modal;
 mod pane_frame;
+mod popover;
 mod settings;
 mod settings_view;
 mod sidebar;
 mod sidebar_forms;
 mod slots;
-mod status_bar;
 mod style;
 mod subscriptions;
-mod tab_bar;
 mod terminal_events;
+mod top_bar;
 mod update;
+mod usage_view;
 mod view;
 mod window_frame;
 
@@ -66,7 +69,7 @@ pub struct Tab {
     title: String,
     /// What the user called it, which the program cannot change.
     name: Option<String>,
-    /// The program's name, such as `zsh` or `ssh`, for the pane's header.
+    /// The program's name, such as `zsh` or `ssh`, for the top bar.
     shell: String,
     /// The code `ssh` failed with. Its tab stays with what it printed until the user closes it.
     failed: Option<i32>,
@@ -81,7 +84,7 @@ pub struct Tab {
     terminal: Terminal,
 }
 
-/// A terminal's name with its number, as the tabs and the link window show it.
+/// A terminal's name with its number, as the link window shows it.
 pub(crate) fn numbered(label: &str, id: TerminalId) -> String {
     format!("{label} ({id})")
 }
@@ -196,7 +199,7 @@ pub struct App {
     keys_dialog: Option<KeysDialog>,
     env_input: EnvInput,
     confirming_removal: Option<u64>,
-    level_menu: Option<u64>,
+    level_menu: Option<level_menu::LevelMenu>,
     files_open: bool,
     next_workspace: u64,
     sandbox_read_only: Vec<PathBuf>,
@@ -239,7 +242,7 @@ fn first_run_workspace(settings: &[PathBuf]) -> Option<WorkspaceRecord> {
         }
         _ => Isolation::Full,
     };
-    Some(WorkspaceRecord { id: 1, name, directory, isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0 })
+    Some(WorkspaceRecord { id: 1, name, directory, isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false })
 }
 
 impl App {
@@ -303,7 +306,7 @@ impl App {
             ending: std::collections::HashSet::new(),
             deferred: Vec::new(),
             keep_awake: None,
-            sidebar_width: sidebar_width.unwrap_or(resize::DEFAULT_SIDEBAR),
+            sidebar_width: sidebar_width.filter(|width| *width != resize::FORMER_SIDEBAR).unwrap_or(resize::DEFAULT_SIDEBAR),
             files_width: files_width.unwrap_or(resize::DEFAULT_FILES),
             drag: None,
             store,
@@ -439,7 +442,7 @@ impl App {
 
     /// The window is called by the program's name alone. A tab's title shows on the tab, and
     /// programs set odd ones, such as cmd its own path.
-    /// The window's own color, between and around the cards. The renderer clears a changed
+    /// The window's own color, behind the sidebar and around the card. The renderer clears a changed
     /// area with it at no cost, where a background drawn as a shape would be filled in full.
     pub fn style(&self, _theme: &iced::Theme) -> iced::theme::Style {
         iced::theme::Style { background_color: style::WINDOW, text_color: style::TEXT }

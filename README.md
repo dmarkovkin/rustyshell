@@ -1,20 +1,20 @@
 # rustyshell
 
-rustyshell is a terminal for Linux and Windows that keeps your projects side by side. Each project gets its own workspace with tabs, a file viewer and git tools, and can run in a sandbox. It is handy for working with several AI coding agents at once: you can see which ones are busy, which are done and which are waiting for you.
+rustyshell is a terminal for Linux and Windows that keeps your projects side by side. Each project gets its own workspace with its terminals, a file viewer and git tools, and can run in a sandbox. It is handy for working with several AI coding agents at once: you can see which ones are busy, which are done and which are waiting for you.
 
 > **Warranty:** none. **Support:** best effort, where "best" is doing a lot of the work. **Roadmap:** whatever annoys me next. This is a personal tool that happens to be public.
 
 ## Features
 
-- Workspaces with tabs, one per project folder
-- Status dots that show what every terminal is doing
+- Workspaces with several terminals, one per project folder
+- One list of all terminals that shows what each is doing
 - Sandboxes that limit a project to its own folder, with or without network
 - A file tree with previews of code, Markdown and images
 - Git history, commit, pull, push and branches
 - SSH bookmarks
 - A library of saved commands
 - Links that let terminals, and the agents in them, talk to each other
-- Claude Code usage limits in the status bar
+- Claude Code usage limits at a glance
 
 ## Install
 
@@ -37,7 +37,7 @@ To open a specific program instead of your shell, use `rustyshell -e vim`.
 
 1. Click `+` next to **Workspaces** and choose a project folder.
 2. Choose an isolation level. `sandbox` is selected by default where sandboxes are available.
-3. Open more tabs with Ctrl+Shift+T, and show the project's files with Ctrl+Shift+E.
+3. Open more terminals with Ctrl+Shift+T or the `+` on the workspace's line, and show the project's files with Ctrl+Shift+E.
 
 Your workspaces and settings are saved between launches. Terminals keep running while you work in another workspace, and end when you quit.
 
@@ -45,8 +45,8 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+Shift+T / Ctrl+Shift+W | Open / close a tab |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+T / Ctrl+Shift+W | Open / close a terminal |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous terminal of the workspace |
 | Ctrl+Shift+PageDown / PageUp | Next / previous workspace |
 | Ctrl+Shift+E | Show or hide the file panel |
 | Ctrl+Shift+F | Search in the open file |
@@ -65,21 +65,23 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 - Ctrl+click a file path, such as `src/main.rs:42`, to open that file in the file panel at that line.
 - Drag the edges of the sidebar and the file panel to resize them. Double-click an edge to restore the default width.
 
-## Workspaces and tabs
+## Workspaces and terminals
 
-Double-click a workspace, tab or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks. You can leave empty slots between them to form groups; the `−` on an empty slot removes it.
+The sidebar lists every open terminal under its workspace. Click one to switch to it. Point at a line to see its buttons: `+` opens another terminal in the workspace, the shield sets the isolation level, the chain links a terminal with others. The arrow before a workspace's name folds its terminals.
 
-The dot next to a tab or workspace shows its status:
+Double-click a workspace, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks. You can leave empty slots between them to form groups; the `−` on an empty slot removes it.
 
-| Dot | Meaning |
+The mark next to a terminal shows its status:
+
+| Mark | Meaning |
 | --- | --- |
-| Blinking yellow | Working |
-| Yellow | Finished, with output you haven't seen |
-| Green | Idle |
-| Blinking blue | Claude Code is waiting for your answer |
-| Dark | Not running |
+| Blue arc | Working, with the time it has taken so far |
+| Amber question mark | Claude Code is waiting for your answer |
+| Green dot | Finished, with output you haven't seen |
+| Gray ring | Idle |
+| Gray dash | Not running |
 
-The **Activity** list in the sidebar shows all open terminals, starting with those that need your attention. Click one to switch to it.
+Terminals that wait for your answer in the background are also pointed out at the top of the sidebar.
 
 ## Files
 
@@ -89,15 +91,15 @@ The buttons below the tree open the selected folder in your file manager or code
 
 ## Git
 
-If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The **Git** tab of the file panel shows the history as a graph and has buttons to pull, commit, push, and switch or create branches.
+If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The file panel lists the **Changes** with their diffs and shows the **History** as a graph. The buttons below them commit, pull, push, and switch or create branches. A click on the branch in the top bar opens the branches too.
 
-In the commit window you choose which files to include. Git commands run in a new tab, so you can see their output and answer their prompts. They use the workspace's isolation level.
+In the commit window you choose which files to include. Git commands run in a new terminal, so you can see their output and answer their prompts. They use the workspace's isolation level.
 
-Sandboxes are separated from your own SSH keys. To use git over SSH in a sandbox, click the key icon in the Git tab to create or import a key. Any program in the sandbox can read it, so a read-only deploy key is the safest choice.
+Sandboxes are separated from your own SSH keys. To use git over SSH in a sandbox, click the key icon below the changes to create or import a key. Any program in the sandbox can read it, so a read-only deploy key is the safest choice.
 
 ## SSH
 
-Click `+` next to **SSH** to save a server as `host`, `user@host` or `user@host:port`. You can pick a key from `~/.ssh` or from another folder. Click the bookmark to connect in a new tab. Connections use your system's `ssh`, and you type passwords directly into it.
+Click `+` next to **SSH** to save a server as `host`, `user@host` or `user@host:port`. You can pick a key from `~/.ssh` or from another folder. Click the bookmark to connect in a new terminal. Connections use your system's `ssh`, and you type passwords directly into it.
 
 ## Command library
 
@@ -105,7 +107,7 @@ Press Ctrl+Shift+P to open your saved commands. Type an alias or part of a comma
 
 ## Environment variables
 
-The sliders icon in the tab bar opens the variables of the current workspace:
+The sliders icon in the top bar opens the variables of the current workspace:
 
 | Form | Meaning |
 | --- | --- |
@@ -117,7 +119,7 @@ Changes apply to new terminals. A sandbox receives only the variables listed her
 
 ## Sandboxes
 
-Each workspace has an isolation level. Click the shield next to it to change the level; this restarts its terminals.
+Each workspace has an isolation level. Click the shield on its line, or the level in the top bar, to open the menu that changes it; this restarts its terminals.
 
 | Level | What its terminals can access |
 | --- | --- |
@@ -131,7 +133,7 @@ All `sandbox` workspaces share one home folder, so you sign in to your tools onc
 
 ### Giving a sandbox more access
 
-Choose `access…` in the shield menu to set what a workspace can reach:
+Choose `access…` in the same menu to set what a workspace can reach:
 
 - **Writable folders**: folders outside the project that the sandbox can change.
 - **Docker** (Linux, `sandbox` level): a filtered connection to your Docker. Containers can mount only the project and the writable folders, and the sandbox can manage only the containers it created.
@@ -149,9 +151,9 @@ To let every sandbox use tools from your home folder, add their folders under **
 
 ## Linked terminals
 
-Links let programs in different terminals work together, for example two AI agents. Click the chain icon on a tab, choose the terminals to link, and decide whether they can read this terminal's screen and type into it. Typing can be allowed, or require your approval each time. Linked tabs are outlined in the same color.
+Links let programs in different terminals work together, for example two AI agents. Click the chain icon on a terminal's line, choose the terminals to link, and decide whether they can read this terminal's screen and type into it. Typing can be allowed, or require your approval each time. Linked terminals show a chain in the same color.
 
-Programs in linked terminals use the `rustyshell-link` command, with tab names as addresses:
+Programs in linked terminals use the `rustyshell-link` command, with terminal names as addresses:
 
 ```sh
 rustyshell-link list                           # linked terminals and their permissions
@@ -166,15 +168,15 @@ A link between a sandbox and a terminal outside it gives programs in the sandbox
 
 ## Claude Code
 
-Turn on **Claude Code usage** in Settings to see your five-hour and weekly subscription limits, and how full the context of the current session is, in the status bar. Terminals also get a blinking blue dot when Claude Code needs your answer.
+Turn on **Claude Code usage** in Settings to see how much of your five-hour and weekly subscription limits is used at the bottom of the sidebar. Point at it for the time until they reset and how full the context of the current session is. Terminals are also pointed out when Claude Code needs your answer.
 
 To do this, rustyshell adds a status line command and hooks to Claude Code's settings, including those in the sandboxes. Your own hooks stay in place. If you already have a custom status line, it is kept and usage is not shown. Turning the option off removes what was added.
 
 ## Settings
 
-Open **Settings** at the bottom of the sidebar to choose the shell, font, text size, terminal colors, window frame and code editors. The top of the window shows the version of rustyshell you are running.
+Click the gear at the bottom of the sidebar to choose the shell, font, text size, terminal colors, window frame and code editors. The top of the window shows the version of rustyshell you are running.
 
-On Windows, the cup icon in the status bar keeps the computer awake and the screen unlocked during long tasks.
+On Windows, the cup icon next to it keeps the computer awake and the screen unlocked during long tasks.
 
 Settings are stored in `~/.config/rustyshell` on Linux and `%APPDATA%\rustyshell` on Windows. To keep them elsewhere, set `RUSTYSHELL_DATA` to an existing folder. `RUSTYSHELL_SANDBOXES` does the same for the sandboxes' home folders.
 

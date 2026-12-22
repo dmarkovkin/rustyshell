@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::commands::CommandMessage;
 use crate::app::icons::tool_id;
-use crate::app::tab_bar::COMMANDS;
+use crate::app::top_bar::COMMANDS;
 
 fn send(app: &mut App, message: CommandMessage) {
     let _ = app.update(Message::Commands(message));

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use alacritty_terminal::vte::ansi::Rgb;
 
-use crate::preview::{Line, MUTED_COLOR, PLAIN, colored};
+use crate::preview::{Line, ListRow, MUTED_COLOR, PLAIN, RowMark, colored};
 use crate::terminal::frame::Style;
 
 /// More files than anyone reads in a list; the rest are counted, not shown.
@@ -18,9 +18,8 @@ const ADDED: Rgb = Rgb { r: 0x98, g: 0xc3, b: 0x79 };
 const REMOVED: Rgb = Rgb { r: 0xe0, g: 0x6c, b: 0x75 };
 const MODIFIED: Rgb = Rgb { r: 0xe5, g: 0xc0, b: 0x7b };
 const MOVED: Rgb = Rgb { r: 0x56, g: 0xb6, b: 0xc2 };
-const ADDED_BACKGROUND: Rgb = Rgb { r: 0x2a, g: 0x37, b: 0x2c };
-const REMOVED_BACKGROUND: Rgb = Rgb { r: 0x3c, g: 0x2a, b: 0x2e };
-const SELECTED_BACKGROUND: Rgb = Rgb { r: 0x2f, g: 0x46, b: 0x59 };
+const ADDED_BACKGROUND: Rgb = Rgb { r: 0x1f, g: 0x32, b: 0x27 };
+const REMOVED_BACKGROUND: Rgb = Rgb { r: 0x3a, g: 0x25, b: 0x28 };
 const HEADER: Style = Style { color: Rgb { r: 0xd7, g: 0xda, b: 0xe0 }, bold: true, italic: false, dim: false };
 
 /// One changed path, as the workspace's folder sees it.
@@ -100,31 +99,25 @@ impl ChangeSet {
 }
 
 /// The list in the panel: all changes first, then every file, with the chosen one marked.
-pub fn list_lines(changes: &[Change], selected: Option<&str>, total: usize) -> Arc<Vec<Line>> {
-    let mark = |line: &mut Line, chosen: bool| {
-        if chosen {
-            line.background = Some(SELECTED_BACKGROUND);
-        }
-    };
+pub fn list_rows(changes: &[Change], selected: Option<&str>, total: usize) -> Arc<Vec<ListRow>> {
     let mut all = Line::default();
     all.push("All changes", HEADER);
     all.push(format!("  {total}"), colored(MUTED_COLOR));
-    mark(&mut all, selected.is_none());
-    let mut lines = vec![all];
+    let mut rows = vec![ListRow { depth: 0, mark: RowMark::None, line: all, selected: selected.is_none() }];
     for change in changes {
         let mut line = Line::default();
-        line.push(format!(" {} ", change.letter()), colored(change.color()));
         if let Some(from) = &change.from {
             line.push(format!("{from} → "), colored(MUTED_COLOR));
         }
         line.push(change.path.as_str(), PLAIN);
-        mark(&mut line, selected == Some(change.path.as_str()));
-        lines.push(line);
+        let mark = RowMark::Letter(change.letter(), change.color());
+        rows.push(ListRow { depth: 0, mark, line, selected: selected == Some(change.path.as_str()) });
     }
     if total > changes.len() {
-        lines.push(Line::plain(&format!("  and {} more", total - changes.len()), colored(MUTED_COLOR)));
+        let line = Line::plain(&format!("and {} more", total - changes.len()), colored(MUTED_COLOR));
+        rows.push(ListRow { depth: 0, mark: RowMark::Blank, line, selected: false });
     }
-    Arc::new(lines)
+    Arc::new(rows)
 }
 
 /// Colors a unified diff: added and removed lines on tinted rows, hunks and file headers apart.
@@ -176,10 +169,10 @@ mod tests {
     #[test]
     fn the_list_marks_the_chosen_file() {
         let changes = parse_status(" M a\0 M b\0", "");
-        let lines = list_lines(&changes, Some("b"), 2);
-        assert_eq!(lines.len(), 3);
-        assert!(lines[0].background.is_none() && lines[2].background.is_some());
-        assert!(list_lines(&changes, None, 2)[0].background.is_some());
+        let rows = list_rows(&changes, Some("b"), 2);
+        assert_eq!(rows.len(), 3);
+        assert!(!rows[0].selected && rows[2].selected);
+        assert!(list_rows(&changes, None, 2)[0].selected);
     }
 
     #[test]

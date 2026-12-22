@@ -202,7 +202,7 @@ mod tests {
 
     fn record(id: u64, slot: u32, remote: bool) -> WorkspaceRecord {
         let ssh = remote.then(|| crate::ssh::SshBookmark::parse("host").expect("bookmark"));
-        WorkspaceRecord { id, name: id.to_string(), directory: PathBuf::from("/tmp"), isolation: Default::default(), ssh, env: Vec::new(), access: Default::default(), slot }
+        WorkspaceRecord { id, name: id.to_string(), directory: PathBuf::from("/tmp"), isolation: Default::default(), ssh, env: Vec::new(), access: Default::default(), slot, collapsed: false }
     }
 
     fn slots(items: &[WorkspaceRecord], remote: bool) -> Vec<Option<u64>> {

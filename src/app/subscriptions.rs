@@ -43,13 +43,16 @@ fn event_stream<T: Send + 'static>(events: &Events<T>) -> impl Stream<Item = T> 
     stream::iter(receiver).flatten()
 }
 
-/// A message every [`super::style::PULSE_STEP`], from a thread that ends once nobody listens.
-fn pulse() -> impl Stream<Item = Message> {
+/// How often the times of working and waiting terminals are drawn again.
+const TICK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// A message every [`TICK`], from a thread that ends once nobody listens.
+fn ticks() -> impl Stream<Item = Message> {
     let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
     std::thread::spawn(move || {
         loop {
-            std::thread::sleep(super::style::PULSE_STEP);
-            if sender.unbounded_send(Message::Pulse).is_err() {
+            std::thread::sleep(TICK);
+            if sender.unbounded_send(Message::Tick).is_err() {
                 return;
             }
         }
@@ -62,10 +65,10 @@ impl App {
         let terminals = Subscription::run_with(self.events.clone(), event_stream).map(Message::Terminal);
         let links = Subscription::run_with(self.link_events.clone(), event_stream).map(|event| Message::Link(LinkMessage::Event(event)));
         let usage = Subscription::run_with(self.usage_events.clone(), event_stream).map(Message::Usage);
-        // Only the mark of a terminal that works or asks blinks; without one the window rests.
-        let blinking = self.workspaces.iter().flat_map(|workspace| workspace.tabs.iter().flat_map(|tabs| tabs.iter())).any(|tab| tab.busy || tab.waits());
-        let pulse = if blinking { Subscription::run(pulse) } else { Subscription::none() };
-        let links = Subscription::batch([links, usage, pulse]);
+        // Only a terminal that works or asks shows for how long; without one the window rests.
+        let counting = self.workspaces.iter().flat_map(|workspace| workspace.tabs.iter().flat_map(|tabs| tabs.iter())).any(|tab| tab.busy || tab.waits());
+        let ticks = if counting { Subscription::run(ticks) } else { Subscription::none() };
+        let links = Subscription::batch([links, usage, ticks]);
         let scale = iced::event::listen_with(|event, _, _| match event {
             Event::Window(window::Event::Rescaled(scale)) => Some(Message::ScaleChanged(scale)),
             _ => None,

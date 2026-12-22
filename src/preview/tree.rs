@@ -7,12 +7,11 @@ use std::sync::Arc;
 
 use alacritty_terminal::vte::ansi::Rgb;
 
-use super::{Line, MUTED_COLOR, PLAIN, colored};
+use super::{Line, ListRow, PLAIN, RowMark, colored};
 
 /// Keeps a huge folder from stalling the window.
 const MAX_ENTRIES_PER_FOLDER: usize = 2000;
 const FOLDER_COLOR: Rgb = Rgb { r: 0x61, g: 0xaf, b: 0xef };
-const SELECTED_BACKGROUND: Rgb = Rgb { r: 0x2f, g: 0x46, b: 0x59 };
 
 #[derive(Clone)]
 struct Row {
@@ -29,7 +28,7 @@ pub struct FileTree {
     /// The folder clicked last, which outshines the selected file until a file is clicked.
     folder: Option<PathBuf>,
     rows: Vec<Row>,
-    lines: Arc<Vec<Line>>,
+    list: Arc<Vec<ListRow>>,
     /// Grows whenever the rows are read or the open folders change, so a reading made away
     /// from the window is told from one that was overtaken.
     version: u64,
@@ -101,7 +100,7 @@ impl FileTree {
             selected: None,
             folder: None,
             rows: Vec::new(),
-            lines: Arc::default(),
+            list: Arc::default(),
             version: 0,
         };
         tree.refresh();
@@ -125,23 +124,16 @@ impl FileTree {
     }
 
     fn render(&mut self) {
-        let lines = self.rows.iter().map(|row| {
-            let mut line = Line::default();
-            line.push("  ".repeat(row.depth), PLAIN);
-            if row.is_directory {
-                let marker = if self.expanded.contains(&row.path) { "▾ " } else { "▸ " };
-                line.push(marker, colored(MUTED_COLOR));
-                line.push(row.name.as_str(), colored(FOLDER_COLOR));
+        let chosen = self.folder.as_ref().or(self.selected.as_ref());
+        let list = self.rows.iter().map(|row| {
+            let (mark, style) = if row.is_directory {
+                (RowMark::Folder { open: self.expanded.contains(&row.path) }, colored(FOLDER_COLOR))
             } else {
-                line.push("  ", PLAIN);
-                line.push(row.name.as_str(), PLAIN);
-            }
-            if self.folder.as_ref().or(self.selected.as_ref()) == Some(&row.path) {
-                line.background = Some(SELECTED_BACKGROUND);
-            }
-            line
+                (RowMark::Blank, PLAIN)
+            };
+            ListRow { depth: row.depth, mark, line: Line::plain(&row.name, style), selected: chosen == Some(&row.path) }
         });
-        self.lines = Arc::new(lines.collect());
+        self.list = Arc::new(list.collect());
     }
 
     /// Reads the folders again.
@@ -185,8 +177,9 @@ impl FileTree {
         true
     }
 
-    pub fn lines(&self) -> &Arc<Vec<Line>> {
-        &self.lines
+    /// The rows as the panel shows them.
+    pub fn list(&self) -> &Arc<Vec<ListRow>> {
+        &self.list
     }
 
     pub fn selected(&self) -> Option<&Path> {
@@ -240,7 +233,7 @@ mod tests {
         let path = tree.click(1).expect("path");
         assert!(path.ends_with("apple.txt"));
         assert_eq!(tree.selected(), Some(path.as_path()));
-        assert!(tree.lines()[1].background.is_some());
+        assert!(tree.list()[1].selected);
     }
 
     #[test]

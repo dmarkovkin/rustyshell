@@ -47,6 +47,27 @@ impl Line {
     }
 }
 
+/// What stands before a row of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowMark {
+    None,
+    /// Leaves the room a mark takes, so names line up.
+    Blank,
+    Folder { open: bool },
+    /// What happened to a changed file.
+    Letter(char, Rgb),
+}
+
+/// One row of a list: the file tree or the changed files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRow {
+    /// How many folders of the list it lies in.
+    pub depth: usize,
+    pub mark: RowMark,
+    pub line: Line,
+    pub selected: bool,
+}
+
 const TAB: &str = "    ";
 
 /// Characters that reorder the text around them, which can make code read as something it is not.
@@ -69,8 +90,8 @@ fn clean(text: &str) -> String {
     output
 }
 
-pub const TEXT_COLOR: Rgb = Rgb { r: 0xab, g: 0xb2, b: 0xbf };
-pub const MUTED_COLOR: Rgb = Rgb { r: 0x7f, g: 0x84, b: 0x8e };
+pub const TEXT_COLOR: Rgb = Rgb { r: 0xc6, g: 0xcb, b: 0xd4 };
+pub const MUTED_COLOR: Rgb = Rgb { r: 0x88, g: 0x8f, b: 0x9c };
 
 pub const fn colored(color: Rgb) -> Style {
     Style { color, bold: false, italic: false, dim: false }

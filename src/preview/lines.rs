@@ -27,7 +27,7 @@ use crate::terminal::view::cell_size;
 pub const PADDING: f32 = 4.0;
 pub const WHEEL_LINES: f32 = 3.0;
 pub const SCROLLBAR: Color = Color::from_rgb8(0x58, 0x5b, 0x70);
-const MATCH_BACKGROUND: Rgb = Rgb { r: 0x3e, g: 0x44, b: 0x51 };
+const MATCH_BACKGROUND: Rgb = Rgb { r: 0x3c, g: 0x42, b: 0x4d };
 const CURRENT_BACKGROUND: Rgb = Rgb { r: 0x8a, g: 0x5a, b: 0x2b };
 const SELECTION_BACKGROUND: Rgb = Rgb { r: 0x2f, g: 0x46, b: 0x59 };
 pub const SCROLLBAR_WIDTH: f32 = 3.0;
@@ -74,14 +74,10 @@ fn wrap_line(line: &Line, index: usize, columns: usize, rows: &mut Vec<VisualRow
     }
 }
 
-pub fn visual_rows(lines: &[Line], columns: usize, wrap: bool) -> Vec<VisualRow> {
+pub fn visual_rows(lines: &[Line], columns: usize) -> Vec<VisualRow> {
     let mut rows = Vec::with_capacity(lines.len());
     for (index, line) in lines.iter().enumerate() {
-        if wrap {
-            wrap_line(line, index, columns.max(1), &mut rows);
-        } else {
-            rows.push(VisualRow { line: index, start: 0 });
-        }
+        wrap_line(line, index, columns.max(1), &mut rows);
     }
     rows
 }
@@ -239,22 +235,20 @@ struct State {
     click: Option<Click>,
 }
 
-pub struct LinesView<'a, Message> {
+pub struct LinesView<'a> {
     lines: &'a Arc<Vec<Line>>,
     font_size: f32,
     font: Font,
     scale: f32,
-    wrap: bool,
-    on_click: Option<Box<dyn Fn(usize) -> Message + 'a>>,
     marks: Marks<'a>,
     /// A request to show a line, which a new token repeats.
     reveal: Option<(u64, usize)>,
     held: Held,
 }
 
-impl<'a, Message> LinesView<'a, Message> {
+impl<'a> LinesView<'a> {
     pub fn new(lines: &'a Arc<Vec<Line>>, font_size: f32, font: Font, scale: f32) -> Self {
-        Self { lines, font_size, font, scale, wrap: true, on_click: None, marks: Marks::default(), reveal: None, held: Held::default() }
+        Self { lines, font_size, font, scale, marks: Marks::default(), reveal: None, held: Held::default() }
     }
 
     /// Tells the terminal whether this view holds a selection, so the copy keys copy it here.
@@ -269,19 +263,6 @@ impl<'a, Message> LinesView<'a, Message> {
         self.reveal = reveal;
         self
     }
-
-    /// Keeps one line per row, cutting what does not fit.
-    pub fn unwrapped(mut self) -> Self {
-        self.wrap = false;
-        self
-    }
-
-    /// Keeps one line per row and reports clicked lines.
-    pub fn list(mut self, on_click: impl Fn(usize) -> Message + 'a) -> Self {
-        self.wrap = false;
-        self.on_click = Some(Box::new(on_click));
-        self
-    }
 }
 
 impl State {
@@ -289,20 +270,18 @@ impl State {
         self.selection.is_some_and(|selection| !selection.is_empty())
     }
 
-    fn prepare(&mut self, lines: &Arc<Vec<Line>>, size: Size, wrap: bool) {
+    fn prepare(&mut self, lines: &Arc<Vec<Line>>, size: Size) {
         self.columns = (((size.width - 2.0 * PADDING) / self.cell.width).floor() as usize).max(1);
         self.visible = (((size.height - 2.0 * PADDING) / self.cell.height).floor() as usize).max(1);
         let same_lines = self.source.as_ref().is_some_and(|(source, _)| Arc::ptr_eq(source, lines));
         let same_width = self.source.as_ref().is_some_and(|(_, columns)| *columns == self.columns);
         if !same_lines || !same_width {
-            if !same_lines && wrap {
-                self.offset = 0;
-            }
             if !same_lines {
+                self.offset = 0;
                 self.selection = None;
                 self.selecting = false;
             }
-            self.rows = visual_rows(lines, self.columns, wrap);
+            self.rows = visual_rows(lines, self.columns);
             self.source = Some((lines.clone(), self.columns));
         }
         self.offset = self.offset.min(self.rows.len().saturating_sub(self.visible));
@@ -370,7 +349,7 @@ impl State {
     }
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_, Message> {
+impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -401,7 +380,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_, Message> {
             state.source = None;
         }
         let node = layout::atomic(limits, Length::Fill, Length::Fill);
-        state.prepare(self.lines, node.size(), self.wrap);
+        state.prepare(self.lines, node.size());
         if let Some((token, line)) = self.reveal
             && state.revealed != Some(token)
         {
@@ -441,17 +420,9 @@ impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_, Message> {
                     }
                     return;
                 };
-                if let Some(on_click) = &self.on_click {
-                    let row = ((position.y - bounds.y - PADDING) / state.cell.height).floor().max(0.0) as usize;
-                    if let Some(visual) = state.rows.get(state.offset + row) {
-                        shell.publish(on_click(visual.line));
-                        shell.capture_event();
-                    }
-                } else {
-                    state.press(self.lines, bounds, position);
-                    shell.request_redraw();
-                    shell.capture_event();
-                }
+                state.press(self.lines, bounds, position);
+                shell.request_redraw();
+                shell.capture_event();
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if state.selecting => {
                 if let Some(position) = cursor.position() {
@@ -528,16 +499,14 @@ impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_, Message> {
     ) -> mouse::Interaction {
         if !cursor.is_over(layout.bounds()) {
             mouse::Interaction::default()
-        } else if self.on_click.is_some() {
-            mouse::Interaction::Pointer
         } else {
             mouse::Interaction::Text
         }
     }
 }
 
-impl<'a, Message: 'a> From<LinesView<'a, Message>> for Element<'a, Message> {
-    fn from(view: LinesView<'a, Message>) -> Self {
+impl<'a, Message: 'a> From<LinesView<'a>> for Element<'a, Message> {
+    fn from(view: LinesView<'a>) -> Self {
         Element::new(view)
     }
 }
@@ -552,7 +521,7 @@ mod tests {
     }
 
     fn texts(lines: &[Line], columns: usize) -> Vec<String> {
-        let rows = visual_rows(lines, columns, true);
+        let rows = visual_rows(lines, columns);
         let frame = build_frame(lines, &rows, 0, rows.len(), columns, Marks::default());
         (0..rows.len())
             .map(|row| {
@@ -564,7 +533,7 @@ mod tests {
 
     fn spans(text: &str, columns: usize, found: &[Match], current: Option<usize>) -> Vec<(usize, usize, usize, Rgb)> {
         let lines = [line(text)];
-        let rows = visual_rows(&lines, columns, true);
+        let rows = visual_rows(&lines, columns);
         let marks = Marks { matches: found, current };
         let frame = build_frame(&lines, &rows, 0, rows.len(), columns, marks);
         frame.backgrounds.iter().map(|span| (span.row, span.column, span.cells, span.color)).collect()
@@ -601,7 +570,7 @@ mod tests {
         let place = |(line, character)| selection::Place { line, character };
         let mut selection = Selection::start(Unit::Character, (place(from), place(from)));
         selection.extend((place(to), place(to)), usize::MAX);
-        let rows = visual_rows(lines, columns, true);
+        let rows = visual_rows(lines, columns);
         let mut frame = Frame::default();
         select_rows(&mut frame, Shown { lines, rows: &rows, first: 0, count: rows.len(), columns, base: 0 }, &selection);
         frame.backgrounds.iter().map(|span| (span.row, span.column, span.cells)).collect()
@@ -637,12 +606,13 @@ mod tests {
     impl Probe {
         fn new() -> Self {
             let lines = Arc::new(vec![line("hello world"), line("second")]);
-            let tree = Tree::new(&LinesView::<()>::new(&lines, 13.0, Font::MONOSPACE, 1.0) as &dyn Widget<(), Theme, Renderer>);
+            let tree = Tree::new(&LinesView::new(&lines, 13.0, Font::MONOSPACE, 1.0) as &dyn Widget<(), Theme, Renderer>);
             Self { lines, tree, clipboard: Written::default() }
         }
 
         fn send(&mut self, event: Event, column: f32, row: f32) {
-            let mut view = LinesView::<()>::new(&self.lines, 13.0, Font::MONOSPACE, 1.0);
+            let mut view = LinesView::new(&self.lines, 13.0, Font::MONOSPACE, 1.0);
+            let view: &mut dyn Widget<(), Theme, Renderer> = &mut view;
             let renderer = Renderer::new(Font::MONOSPACE, 13.0.into());
             let node = view.layout(&mut self.tree, &renderer, &Limits::new(Size::ZERO, Size::new(400.0, 200.0)));
             let cell = cell_size(13.0, Font::MONOSPACE, 1.0);
@@ -749,27 +719,22 @@ mod tests {
     fn a_very_long_line_wraps_quickly() {
         let long = line(&"x".repeat(200_000));
         let started = std::time::Instant::now();
-        let rows = visual_rows(std::slice::from_ref(&long), 80, true);
+        let rows = visual_rows(std::slice::from_ref(&long), 80);
         assert_eq!(rows.len(), 2500);
         assert!(started.elapsed().as_secs() < 2);
     }
 
     #[test]
-    fn a_list_keeps_one_row_per_line() {
-        assert_eq!(visual_rows(&[line("abcdefghij")], 4, false).len(), 1);
-    }
-
-    #[test]
-    fn rows_past_the_width_are_cut_in_a_list() {
+    fn whole_rows_are_cut_at_the_width() {
         let lines = [line("abcdefghij")];
-        let rows = visual_rows(&lines, 4, false);
+        let rows = [VisualRow::whole(0)];
         assert_eq!(build_frame(&lines, &rows, 0, 1, 4, Marks::default()).runs[0].text, "abcd");
     }
 
     #[test]
     fn scrolling_shows_later_rows() {
         let lines: Vec<Line> = (0..5).map(|index| line(&index.to_string())).collect();
-        let rows = visual_rows(&lines, 10, true);
+        let rows = visual_rows(&lines, 10);
         let frame = build_frame(&lines, &rows, 3, 2, 10, Marks::default());
         assert_eq!(frame.runs[0].text, "3");
         assert_eq!(frame.runs[0].row, 0);
@@ -781,7 +746,7 @@ mod tests {
         let mut styled = Line::default();
         styled.push("ab", PLAIN);
         styled.push("cd", crate::preview::colored(crate::preview::MUTED_COLOR));
-        let rows = visual_rows(std::slice::from_ref(&styled), 10, true);
+        let rows = visual_rows(std::slice::from_ref(&styled), 10);
         let frame = build_frame(std::slice::from_ref(&styled), &rows, 0, 1, 10, Marks::default());
         assert_eq!(frame.runs[1].column, 2);
     }

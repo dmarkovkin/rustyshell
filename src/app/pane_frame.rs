@@ -1,33 +1,34 @@
-//! The frame of the terminal's pane, drawn so that nothing lies under the terminal itself.
+//! The card of the workspace, drawn so that nothing lies under the terminal itself.
 //!
 //! The renderer works on the CPU and redraws every shape that touches a changed area in full:
 //! a filled card under the terminal, or even an empty one with a border, would be filled again across
-//! its whole area for each frame of output, which took most of a frame's time. So this frame is
-//! only its edge, made of pieces that are each small: four round corners and four strips in
-//! the pane's color. What is inside fills itself: the header has a background and
-//! the terminal draws its rows and the margin around them.
+//! its whole area for each frame of output, which took most of a frame's time. So this card is
+//! only what surrounds the terminal, made of pieces that are each small: the bar on top, four
+//! round corners, strips in the card's color, the outline and the line beside the file panel.
+//! What is inside fills itself: the terminal draws its rows and the margin around them.
 
 use iced::advanced::layout::{self, Layout, Limits, Node};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{Renderer as _, mouse};
-use iced::{Border, Element, Length, Rectangle, Renderer, Size, Theme};
+use iced::{Border, Color, Element, Length, Rectangle, Renderer, Size, Theme};
 
-use super::style::{BASE, PANE_RADIUS};
+use super::style::{BASE, LINE, PANE_RADIUS};
 
 /// How far the strips reach under the content, so no gap opens where the two are rounded to
 /// whole pixels differently.
 const UNDER: f32 = 2.0;
+/// The outline and the lines between the parts.
+pub const HAIRLINE: f32 = 1.0;
 
 pub struct PaneFrame {
     /// The width of the edge the content leaves free.
-    inset: f32,
-}
-
-impl PaneFrame {
-    pub fn new(inset: f32) -> Self {
-        Self { inset }
-    }
+    pub inset: f32,
+    /// The height of the bar on top, which has a line below it.
+    pub bar: f32,
+    /// The gap between the terminal and a panel at its right: how far from the card's right
+    /// edge it ends, and its width.
+    pub gap: Option<(f32, f32)>,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for PaneFrame {
@@ -57,20 +58,32 @@ impl<Message> Widget<Message, Theme, Renderer> for PaneFrame {
         // Each corner is a small disc. Only its outer quarter stays visible: the strips and the
         // content cover the rest.
         let disc = 2.0 * radius;
-        let border = Border { radius: radius.into(), ..Border::default() };
+        let border = Border { radius: radius.into(), width: HAIRLINE, color: LINE };
         for (x, y) in [(left, top), (right - disc, top), (left, bottom - disc), (right - disc, bottom - disc)] {
             let quad = Quad { bounds: Rectangle { x, y, width: disc, height: disc }, border, ..Quad::default() };
             renderer.fill_quad(quad, BASE);
         }
-        let mut fill = |x: f32, y: f32, width: f32, height: f32| {
+        let mut fill = |x: f32, y: f32, width: f32, height: f32, color: Color| {
             if width > 0.0 && height > 0.0 {
-                renderer.fill_quad(Quad { bounds: Rectangle { x, y, width, height }, ..Quad::default() }, BASE);
+                renderer.fill_quad(Quad { bounds: Rectangle { x, y, width, height }, ..Quad::default() }, color);
             }
         };
-        fill(left + radius, top, across, thick);
-        fill(left + radius, bottom - thick, across, thick);
-        fill(left, top + radius, thick, down);
-        fill(right - thick, top + radius, thick, down);
+        let under_bar = top + self.bar;
+        fill(left + radius, top, across, radius, BASE);
+        fill(left, top + radius, bounds.width, self.bar - radius, BASE);
+        fill(left + radius, bottom - thick, across, thick, BASE);
+        fill(left, top + radius, thick, down, BASE);
+        fill(right - thick, top + radius, thick, down, BASE);
+        if let Some((end, width)) = self.gap {
+            let x = right - end - width;
+            fill(x - UNDER, under_bar, width + 2.0 * UNDER, bottom - thick - under_bar, BASE);
+            fill((x + width / 2.0).floor(), under_bar, HAIRLINE, bottom - under_bar, LINE);
+        }
+        fill(left, under_bar, bounds.width, HAIRLINE, LINE);
+        fill(left + radius, top, across, HAIRLINE, LINE);
+        fill(left + radius, bottom - HAIRLINE, across, HAIRLINE, LINE);
+        fill(left, top + radius, HAIRLINE, down, LINE);
+        fill(right - HAIRLINE, top + radius, HAIRLINE, down, LINE);
     }
 }
 
