@@ -761,6 +761,8 @@ fn a_reference_takes_its_value_at_launch_and_saves_only_the_name() {
     app.open_terminal(Launch { program: Some(program), directory: None, env: Vec::new() });
     let length = env!("CARGO_PKG_VERSION").len();
     wait_for(&app, &format!("got:{length}"));
+    // The state is written on a thread of its own.
+    app.store.saves().flush();
     let saved = std::fs::read_to_string(&path).expect("state");
     assert!(saved.contains("\"from\": \"CARGO_PKG_VERSION\""));
     assert!(!saved.contains(env!("CARGO_PKG_VERSION")));
