@@ -306,10 +306,19 @@ impl canvas::Program<Message> for Drawing {
     }
 }
 
+/// Every color slid through while the user sets one leaves its pictures behind.
+pub fn keep_few<Key>(drawn: &mut std::collections::HashMap<Key, canvas::Cache>) {
+    const MOST: usize = 1000;
+    if drawn.len() > MOST {
+        drawn.clear();
+    }
+}
+
 /// An icon's picture, for a widget that draws itself.
 pub fn picture(icon: Icon, size: Size, color: Color, renderer: &Renderer) -> Geometry {
     let key = (icon, color.into_rgba8(), size.width.to_bits(), size.height.to_bits());
     DRAWN.with_borrow_mut(|drawn| {
+        keep_few(drawn);
         drawn.entry(key).or_default().draw(renderer, size, |frame: &mut Frame| {
             let scale = size.width.min(size.height) / SIZE;
             frame.scale(scale);

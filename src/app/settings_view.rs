@@ -7,11 +7,12 @@ use iced::widget::{Column, button, column, container, pick_list, row, space, tex
 use iced::{Alignment, Border, Element, Font, Length};
 
 use super::Message;
+use super::color_picker::{Part, color_button, part_name, picker_view, unread};
 use super::icons::{Icon, icon, row_button};
 use super::modal::{beside, choice, error, field, heading, hint, modal_in_the_middle, side, title};
 use super::settings::{Section, SettingsDialog, SettingsMessage};
 use super::style::{self, ACCENT, BASE, BRIGHT, CONTROL_RADIUS, DIM, FAINT, GREEN, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, WINDOW, YELLOW};
-use crate::look::{Look, Shade, Theme};
+use crate::look::{LookColors, Paint, Shade, Theme};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::{self, ColorScheme};
 
@@ -34,6 +35,9 @@ pub struct Current<'a> {
     pub font_family: Option<&'a str>,
     pub font_size: f32,
     pub colors: ColorScheme,
+    pub own_colors: LookColors,
+    /// The desktop prefers a light look, as far as was asked.
+    pub desktop_light: bool,
     pub read_only: &'a [PathBuf],
     pub claude_usage: bool,
     pub folder_programs: &'a [crate::opener::FolderProgram],
@@ -60,10 +64,10 @@ fn setting<'a>(name: &'a str, does: &'a str, control: impl Into<Element<'a, Mess
     column![style::stripe(1.0, LINE), line].into()
 }
 
-/// A small picture of the window in a look.
-fn miniature<'a>(look: Look, radius: Radius) -> Element<'a, Message> {
+/// A small picture of the window as `paint` draws it.
+fn miniature<'a>(paint: Paint, radius: Radius) -> Element<'a, Message> {
     let bar = move |shade: Shade, width: Length| {
-        let color = shade.color_in(look);
+        let color = paint.color(shade);
         container(space()).width(width).height(4).style(move |_| container::Style { border: Border { radius: 2.0.into(), ..Border::default() }, ..container::background(color) })
     };
     let list = column![bar(ACCENT, Length::Fill), bar(DIM, Length::Fill), bar(DIM, Length::Fill)].spacing(4).width(Length::FillPortion(3)).padding([4, 0]);
@@ -71,20 +75,24 @@ fn miniature<'a>(look: Look, radius: Radius) -> Element<'a, Message> {
     let lines = column![part(GREEN, 7, 3), part(MUTED, 9, 1), part(YELLOW, 5, 5)].spacing(5);
     let card = container(lines).width(Length::FillPortion(7)).height(Length::Fill).padding([8, 6]).style(move |_| container::Style {
         border: Border { radius: 4.0.into(), ..Border::default() },
-        ..container::background(BASE.color_in(look))
+        ..container::background(paint.color(BASE))
     });
     container(row![list, card].spacing(4)).width(Length::Fill).height(Length::Fill).padding(6).style(move |_| container::Style {
         border: Border { radius, ..Border::default() },
-        ..container::background(WINDOW.color_in(look))
+        ..container::background(paint.color(WINDOW))
     }).into()
 }
 
-fn tile<'a>(theme: Theme, chosen: bool) -> Element<'a, Message> {
+fn tile<'a>(theme: Theme, chosen: bool, own: &LookColors) -> Element<'a, Message> {
     // Inside the outline, whose corners are rounder.
     const ROUND: f32 = CONTROL_RADIUS - 2.0;
+    let paint = |light: bool| {
+        let look = theme.look(light);
+        Paint::new(look, own.of(look))
+    };
     let pictures = match theme {
-        Theme::System => row![miniature(theme.look(false), Radius::default().left(ROUND)), miniature(theme.look(true), Radius::default().right(ROUND))],
-        theme => row![miniature(theme.look(false), ROUND.into())],
+        Theme::System => row![miniature(paint(false), Radius::default().left(ROUND)), miniature(paint(true), Radius::default().right(ROUND))],
+        _ => row![miniature(paint(false), ROUND.into())],
     };
     let border = if chosen { ACCENT } else { LINE };
     let picture = container(pictures).width(Length::Fill).height(TILE_HEIGHT).padding(2).style(move |_| container::Style {
@@ -119,7 +127,7 @@ fn sample<'a>(current: &Current<'_>) -> Element<'a, Message> {
 }
 
 fn appearance<'a>(dialog: &'a SettingsDialog, current: &Current<'a>) -> Column<'a, Message> {
-    let tiles = row(Theme::ALL.map(|theme| tile(theme, current.theme == theme))).spacing(12);
+    let tiles = row(Theme::ALL.map(|theme| tile(theme, current.theme == theme, &current.own_colors))).spacing(12);
     let chosen = current.font_family.unwrap_or(DEFAULT_FONT).to_owned();
     let fonts = pick_list(dialog.fonts.as_slice(), Some(chosen), |name| send(SettingsMessage::Font((name != DEFAULT_FONT).then_some(name))))
         .width(CONTROL_WIDTH)
@@ -139,14 +147,24 @@ fn appearance<'a>(dialog: &'a SettingsDialog, current: &Current<'a>) -> Column<'
     let sizes = container(sizes).padding(1).style(style::card(PANEL, LINE));
     let colors = segments(ColorScheme::ALL.map(|scheme| option(scheme.label().to_owned(), current.colors == scheme, SettingsMessage::Colors(scheme))));
     let frame = |label: &str, own: bool| option(label.to_owned(), current.own_frame == own, SettingsMessage::OwnFrame(own));
+    let look = current.theme.look(current.desktop_light);
+    let own = current.own_colors.of(look);
+    let paint = Paint::new(look, own);
+    let picker = |part: Part| dialog.picker.as_ref().filter(|picker| picker.part == part);
+    let color = |part: Part| color_button(part, paint, picker(part).is_some());
+    // The picker opens below its line.
+    let below = |part: Part| picker(part).map(|picker| container(picker_view(picker, own, paint)).padding(iced::Padding { bottom: 10.0, ..iced::Padding::ZERO }));
     column![
         tiles,
-        column![
-            setting("Font", "For terminals and file previews", fonts),
-            setting("Text size", "Ctrl+Shift+Plus and Minus change it too", sizes),
-            setting("Terminal colors", "The base colors programs such as mc draw with", colors),
-            setting("Window frame", "Built in puts the window's buttons in the top bar", segments([frame("Built in", true), frame("System", false)])),
-        ],
+        column![setting(part_name(Part::Background), "Of the whole window, terminals and files; each theme keeps its own", color(Part::Background))]
+            .push(below(Part::Background))
+            .push(setting(part_name(Part::Text), "Quieter text follows it", color(Part::Text)))
+            .push(unread(own, paint))
+            .push(below(Part::Text))
+            .push(setting("Font", "For terminals and file previews", fonts))
+            .push(setting("Text size", "Ctrl+Shift+Plus and Minus change it too", sizes))
+            .push(setting("Terminal colors", "The base colors programs such as mc draw with", colors))
+            .push(setting("Window frame", "Built in puts the window's buttons in the top bar", segments([frame("Built in", true), frame("System", false)]))),
         sample(current),
     ]
     .spacing(14)

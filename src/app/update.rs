@@ -296,7 +296,7 @@ impl App {
             Message::Escape => self.release_keyboard(),
             Message::Enter { run } => return self.command_message(CommandMessage::Submit { run }),
             Message::AskDesktop => return crate::background::task(crate::look::desktop_is_light, Message::DesktopLight),
-            Message::DesktopLight(light) => self.desktop_light = light,
+            Message::DesktopLight(light) => self.desktop_is_light(light),
             Message::Window(message) => return self.window_message(message),
             Message::PathChanged(path) => self.path_changed(path),
             Message::CompletePath => return self.complete_path(),

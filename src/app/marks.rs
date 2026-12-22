@@ -12,7 +12,7 @@ use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Theme};
 
 use super::Message;
 use super::style::{ACCENT, DIM, GREEN, ON_WAITING, Status, WAITING};
-use crate::look::{self, Look};
+use crate::look::{self, Paint};
 
 /// The grid marks are drawn on.
 const GRID: f32 = 16.0;
@@ -27,7 +27,7 @@ struct Drawing(Status);
 thread_local! {
     /// Each mark's picture, drawn once, as the icons' are: the renderer takes a shape that was
     /// drawn anew for changed and redraws what lies around it.
-    static DRAWN: RefCell<HashMap<(Status, u32, Look), canvas::Cache>> = RefCell::default();
+    static DRAWN: RefCell<HashMap<(Status, u32, Paint), canvas::Cache>> = RefCell::default();
 }
 
 fn stroke<'a>(color: impl Into<Color>, width: f32) -> Stroke<'a> {
@@ -64,7 +64,8 @@ impl canvas::Program<Message> for Drawing {
 
     fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
         let geometry = DRAWN.with_borrow_mut(|drawn| {
-            drawn.entry((self.0, bounds.width.to_bits(), look::current())).or_default().draw(renderer, bounds.size(), |frame: &mut Frame| {
+            super::icons::keep_few(drawn);
+            drawn.entry((self.0, bounds.width.to_bits(), look::paint())).or_default().draw(renderer, bounds.size(), |frame: &mut Frame| {
                 frame.scale(bounds.width / GRID);
                 paint(self.0, frame);
             })

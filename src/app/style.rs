@@ -7,7 +7,7 @@ use iced::widget::{button, container, pick_list, scrollable, space, text_input};
 use iced::border::Radius;
 use iced::{Background, Border, Color, Element, Length, Theme};
 
-use crate::look::Shade;
+use crate::look::{self, Shade};
 use crate::sandbox::Isolation;
 
 /// Behind everything: the sidebar lies directly on it, and the card with the terminal stands out.
@@ -15,7 +15,7 @@ pub const WINDOW: Shade = Shade::new(0x15171b, 0x1b1e23, 0xe9ebef);
 /// Inputs, hints and lists set into a card or a dialog.
 pub const PANEL: Shade = WINDOW;
 /// Terminals, the file panel and dialogs.
-pub const BASE: Shade = Shade::new(0x1d2025, 0x282c34, 0xfcfcfd);
+pub const BASE: Shade = look::GROUND;
 /// Pressed controls and the outline of what floats.
 pub const SURFACE: Shade = Shade::new(0x3c424d, 0x4a5160, 0xc6ccd5);
 /// Buttons that show their shape at rest, such as the branch in the top bar.
@@ -27,7 +27,7 @@ pub const SELECTED: Shade = Shade::new(0x2a2f38, 0x333a45, 0xd9dfe8);
 /// Dividers and the outlines of controls.
 pub const LINE: Shade = Shade::new(0x2c3038, 0x373d48, 0xd3d7de);
 pub const BRIGHT: Shade = Shade::new(0xeceef2, 0xe6e9ef, 0x16191e);
-pub const TEXT: Shade = Shade::new(0xc6cbd4, 0xc3c9d3, 0x30363f);
+pub const TEXT: Shade = look::INK;
 pub const MUTED: Shade = Shade::new(0x9da4b0, 0xa3aab6, 0x535b67);
 /// The quietest text that is still easy to read, for what is rarely looked at.
 pub const FAINT: Shade = Shade::new(0x888f9c, 0x969dab, 0x5f6773);

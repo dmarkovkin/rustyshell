@@ -178,7 +178,7 @@ To do this, rustyshell adds a status line command and hooks to Claude Code's set
 
 Click the gear at the bottom of the sidebar to open the settings: the appearance, the shell, sandboxes, code editors and Claude Code. The version of rustyshell you are running is shown there too.
 
-Under **Appearance** you choose the theme: Graphite, One Dark, Light, or the one your desktop uses. Terminals change with it. Programs that are already running may keep the colors they picked for the previous theme until you restart them, and some, such as Claude Code, have a theme setting of their own.
+Under **Appearance** you choose the theme: Graphite, One Dark, Light, or the one your desktop uses. You can also set your own **Background** and **Text color** with sliders or a code such as `#1d2025`. They apply to the whole window, the other shades follow them, and each theme keeps its own. Terminals change with it. Programs that are already running may keep the colors they picked for the previous theme until you restart them, and some, such as Claude Code, have a theme setting of their own.
 
 On Windows, the cup icon next to the gear keeps the computer awake and the screen unlocked during long tasks.
 

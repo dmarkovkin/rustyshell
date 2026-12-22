@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::environment::Variable;
 use crate::library::SavedCommand;
-use crate::look::Theme;
+use crate::look::{LookColors, Theme};
 use crate::sandbox::{Access, Isolation};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::ColorScheme;
@@ -66,6 +66,8 @@ pub struct SavedState {
     pub shell: Option<ShellCommand>,
     /// The look of the window.
     pub theme: Theme,
+    /// The backgrounds and text colors the user set over those of each look.
+    pub own_colors: LookColors,
     /// The base colors of terminals.
     pub colors: ColorScheme,
     /// The widths the user dragged the sidebar and the file panel to.
@@ -94,6 +96,7 @@ impl Default for SavedState {
             commands: Vec::new(),
             shell: None,
             theme: Theme::default(),
+            own_colors: LookColors::default(),
             colors: ColorScheme::default(),
             sidebar_width: None,
             files_width: None,

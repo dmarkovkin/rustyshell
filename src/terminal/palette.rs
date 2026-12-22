@@ -97,10 +97,10 @@ const ONE_LIGHT: [Rgb; 16] = [
     rgb(0xff, 0xff, 0xff),
 ];
 
-const FOREGROUND: Shade = Shade::new(0xc6cbd4, 0xc3c9d3, 0x30363f);
+const FOREGROUND: Shade = look::INK;
 /// Bright text on the terminal's own background.
 const BRIGHT_FOREGROUND: Shade = Shade::new(0xe6e9ef, 0xe6e9ef, 0x16191e);
-pub const BACKGROUND: Shade = Shade::new(0x1d2025, 0x282c34, 0xfcfcfd);
+pub const BACKGROUND: Shade = look::GROUND;
 const CURSOR: Shade = Shade::new(0x7ab4f5, 0x74b9f3, 0x1f5fbf);
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
@@ -188,7 +188,7 @@ pub fn resolve(color: Color, overrides: &Colors, scheme: ColorScheme) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::{LOOKS, contrast};
+    use crate::look::{LOOKS, Paint, contrast};
 
     #[test]
     fn maps_the_color_cube_and_gray_ramp() {
@@ -207,13 +207,13 @@ mod tests {
     #[test]
     fn light_text_reads_on_blue_as_mc_draws_it() {
         for look in LOOKS {
-            look::set(look);
+            look::set(Paint::plain(look));
             for scheme in ColorScheme::ALL {
                 let (gray, blue) = (default_color(7, scheme), default_color(4, scheme));
                 assert!(contrast(gray, blue) >= 3.5, "{look:?} {scheme:?}: {}", contrast(gray, blue));
             }
         }
-        look::set(Look::Graphite);
+        look::set(Paint::plain(Look::Graphite));
     }
 
     #[test]
@@ -231,16 +231,16 @@ mod tests {
     #[test]
     fn bright_blue_reads_on_every_dark_background() {
         for look in [Look::Graphite, Look::OneDark] {
-            look::set(look);
+            look::set(Paint::plain(look));
             let found = contrast(default_color(12, ColorScheme::OneDark), BACKGROUND.rgb());
             assert!(found >= 4.5, "{look:?}: {found}");
         }
-        look::set(Look::Graphite);
+        look::set(Paint::plain(Look::Graphite));
     }
 
     #[test]
     fn every_base_color_reads_on_a_light_background() {
-        look::set(Look::Light);
+        look::set(Paint::plain(Look::Light));
         for index in 0..16 {
             for bold in [false, true] {
                 let found = contrast(text(Color::Indexed(index), bold), BACKGROUND.rgb());
@@ -252,7 +252,7 @@ mod tests {
         let blue = Color::Named(NamedColor::Blue);
         let (white, _) = resolve_cell(Color::Named(NamedColor::BrightWhite), blue, false, &Colors::default(), ColorScheme::OneDark);
         assert_eq!(white, rgb(255, 255, 255));
-        look::set(Look::Graphite);
+        look::set(Paint::plain(Look::Graphite));
     }
 
     #[test]

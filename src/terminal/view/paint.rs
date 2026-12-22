@@ -45,7 +45,7 @@ impl State {
         if strips.len() > 16 {
             strips.clear();
         }
-        let handle = strips.entry((width, height, look::current())).or_insert_with(|| plain_image(width, height, BACKGROUND.rgb())).clone();
+        let handle = strips.entry((width, height, look::paint())).or_insert_with(|| plain_image(width, height, BACKGROUND.rgb())).clone();
         let bounds = Rectangle { width: width as f32 / self.scale, height: height as f32 / self.scale, ..strip };
         place_image(renderer, handle, bounds);
     }

@@ -42,6 +42,11 @@ fn sample() -> SavedState {
         git_email: Some("me@example.com".to_owned()),
         commands: vec![SavedCommand::new("gs", "git status").expect("command")],
         theme: crate::look::Theme::System,
+        own_colors: {
+            let mut colors = crate::look::LookColors::default();
+            colors.of_mut(crate::look::Look::Light).background = crate::look::OwnColor::parse("#fdf6e3");
+            colors
+        },
         colors: crate::terminal::palette::ColorScheme::Tango,
         sidebar_width: Some(300.0),
         files_width: None,

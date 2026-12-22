@@ -10,7 +10,7 @@ use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Theme}
 use super::Message;
 use super::icons::{Icon, icon};
 use super::style::{self, ACCENT, ACCENT_SOFT, BASE, BRIGHT, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, YELLOW};
-use crate::look::{self, Look, Shade};
+use crate::look::{self, Paint, Shade};
 use crate::graph::{Commit, Graph, Label, Row, Scope, age};
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -41,17 +41,17 @@ struct Lanes {
 #[derive(Default)]
 struct Drawn {
     picture: canvas::Cache,
-    of: std::cell::RefCell<Option<(Row, bool, Look)>>,
+    of: std::cell::RefCell<Option<(Row, bool, Paint)>>,
 }
 
 impl canvas::Program<Message> for Lanes {
     type State = Drawn;
 
     fn draw(&self, drawn: &Drawn, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
-        let same = drawn.of.borrow().as_ref().is_some_and(|(row, head, look)| *row == self.row && *head == self.head && *look == look::current());
+        let same = drawn.of.borrow().as_ref().is_some_and(|(row, head, paint)| *row == self.row && *head == self.head && *paint == look::paint());
         if !same {
             drawn.picture.clear();
-            *drawn.of.borrow_mut() = Some((self.row.clone(), self.head, look::current()));
+            *drawn.of.borrow_mut() = Some((self.row.clone(), self.head, look::paint()));
         }
         let geometry = drawn.picture.draw(renderer, bounds.size(), |frame: &mut Frame| {
             let (middle, bottom) = (bounds.height / 2.0, bounds.height);
@@ -126,7 +126,7 @@ fn commit_row<'a>(commit: &Commit, lanes: &Row, width: usize, read_at: i64) -> E
 /// The graph's rows. They are rebuilt only when the history or the look changes, not on every
 /// terminal frame.
 fn rows<'a>(graph: &Arc<Graph>) -> Element<'a, Message> {
-    let key = (Arc::as_ptr(graph) as usize, look::current());
+    let key = (Arc::as_ptr(graph) as usize, look::paint());
     let graph = Arc::clone(graph);
     lazy(key, move |_| {
         let width = graph.rows.iter().map(|row| row.width).max().unwrap_or(1).min(MAX_LANES);

@@ -136,6 +136,8 @@ impl App {
                 font_family: self.font_family.as_deref(),
                 font_size: self.font_size,
                 colors: self.colors,
+                own_colors: self.own_colors,
+                desktop_light: self.desktop_light,
                 read_only: &self.sandbox_read_only,
                 claude_usage: self.claude_usage,
                 folder_programs: &self.folder_programs,

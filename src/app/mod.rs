@@ -4,6 +4,7 @@ mod add_dialogs;
 mod access;
 mod access_view;
 mod actions;
+mod color_picker;
 mod commands;
 mod commands_view;
 mod env_dialog;
@@ -46,7 +47,7 @@ use std::path::PathBuf;
 use iced::futures::channel::mpsc::unbounded;
 use iced::{Font, Task, window};
 
-use crate::look::{self, Theme};
+use crate::look::{self, LookColors, Paint, Theme};
 use crate::git::GitStatus;
 use crate::library::SavedCommand;
 use crate::link::{Approval, Hub, LinkEvent};
@@ -224,6 +225,7 @@ pub struct App {
     theme: Theme,
     /// Whether the desktop prefers a light look, which is asked only while the window follows it.
     desktop_light: bool,
+    own_colors: LookColors,
     colors: ColorScheme,
     settings: Option<settings::SettingsDialog>,
     renaming: Option<rename::Renaming>,
@@ -272,6 +274,7 @@ impl App {
             commands,
             shell,
             theme,
+            own_colors,
             colors,
             sidebar_width,
             files_width,
@@ -348,6 +351,7 @@ impl App {
             shell,
             theme,
             desktop_light: theme == Theme::System && look::desktop_is_light(),
+            own_colors,
             colors,
             settings: None,
             renaming: None,
@@ -427,6 +431,7 @@ impl App {
             commands: self.commands.clone(),
             shell: self.shell.clone(),
             theme: self.theme,
+            own_colors: self.own_colors,
             colors: self.colors,
             sidebar_width: Some(self.sidebar_width),
             files_width: Some(self.files_width),
@@ -451,7 +456,13 @@ impl App {
 
     /// Tells the drawing code which look to draw, before each thing iced asks to draw the window.
     fn apply_look(&self) {
-        look::set(self.theme.look(self.desktop_light));
+        look::set(self.paint());
+    }
+
+    /// The look to draw, with the user's own colors over it.
+    fn paint(&self) -> Paint {
+        let look = self.theme.look(self.desktop_light);
+        Paint::new(look, self.own_colors.of(look))
     }
 
     /// The interface uses the system's proportional font; terminals and file contents are monospace.

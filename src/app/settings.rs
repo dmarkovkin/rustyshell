@@ -7,11 +7,12 @@ use iced::Task;
 use iced::advanced::graphics::text::font_system;
 
 use super::update::{MAX_FONT_SIZE, MIN_FONT_SIZE};
+use super::color_picker::{Channel, Part, Picker};
 use super::icons::Icon;
 use super::settings_view::DEFAULT_FONT;
 use super::{App, Message, terminal_font};
 use crate::folder_dialog::pick_folder;
-use crate::look::{Theme, desktop_is_light};
+use crate::look::{OwnColor, Theme, desktop_is_light};
 use crate::sandbox::{Isolation, check_read_only_path};
 use crate::shells::{self, ShellCommand, ShellOption};
 use crate::terminal::palette::ColorScheme;
@@ -64,6 +65,8 @@ pub struct SettingsDialog {
     pub path: String,
     /// A program to open folders in, as `name = command`.
     pub program: String,
+    /// Sets the background or the text to a color of the user's own.
+    pub picker: Option<Picker>,
     pub error: Option<String>,
 }
 
@@ -80,6 +83,15 @@ pub enum SettingsMessage {
     Font(Option<String>),
     FontSize(f32),
     Colors(ColorScheme),
+    /// Opens the picker of a color, or closes it.
+    PickColor(Option<Part>),
+    /// Sets a color, or takes the theme's again.
+    OwnColor(Part, Option<OwnColor>),
+    SlideColor(Channel, f32),
+    /// The slider was let go.
+    ColorSlid,
+    ColorCode(String),
+    UseColorCode,
     Path(String),
     AddPath,
     BrowsePath,
@@ -171,11 +183,25 @@ impl App {
         }
     }
 
+    /// Sets a color of the look that is drawn.
+    fn set_own_color(&mut self, part: Part, color: Option<OwnColor>) {
+        let look = self.theme.look(self.desktop_light);
+        *part.of(self.own_colors.of_mut(look)) = color;
+    }
+
+    /// Follows the desktop to its other look, whose colors the open picker does not show.
+    pub(super) fn desktop_is_light(&mut self, light: bool) {
+        if self.desktop_light != light && let Some(dialog) = &mut self.settings {
+            dialog.picker = None;
+        }
+        self.desktop_light = light;
+    }
+
     pub(super) fn settings_message(&mut self, message: SettingsMessage) -> Task<Message> {
         if let SettingsMessage::Open = message {
             self.close_forms();
             let custom = self.shell.as_ref().map(ShellCommand::to_line).unwrap_or_default();
-            self.settings = Some(SettingsDialog { section: Section::default(), shells: shells::available(), custom, fonts: font_choices(), path: String::new(), program: String::new(), error: None });
+            self.settings = Some(SettingsDialog { section: Section::default(), shells: shells::available(), custom, fonts: font_choices(), path: String::new(), program: String::new(), picker: None, error: None });
             return Task::none();
         }
         let Some(dialog) = &mut self.settings else { return Task::none() };
@@ -186,6 +212,8 @@ impl App {
             SettingsMessage::Theme(theme) => {
                 self.theme = theme;
                 self.desktop_light = theme == Theme::System && desktop_is_light();
+                // Each look has its own colors.
+                dialog.picker = None;
                 self.save();
             }
             SettingsMessage::Shell(shell) => {
@@ -210,6 +238,52 @@ impl App {
             SettingsMessage::Colors(scheme) => {
                 self.colors = scheme;
                 self.save();
+            }
+            SettingsMessage::PickColor(part) => {
+                let paint = self.paint();
+                if let Some(dialog) = &mut self.settings {
+                    dialog.picker = part.map(|part| Picker::new(part, part.drawn(paint)));
+                }
+            }
+            SettingsMessage::OwnColor(part, color) => {
+                self.set_own_color(part, color);
+                let drawn = part.drawn(self.paint());
+                if let Some(picker) = self.settings.as_mut().and_then(|dialog| dialog.picker.as_mut()) {
+                    picker.show(color.unwrap_or(drawn));
+                }
+                self.save();
+            }
+            SettingsMessage::SlideColor(channel, value) => {
+                if let Some(picker) = &mut dialog.picker {
+                    let (part, color) = (picker.part, picker.slide(channel, value));
+                    self.set_own_color(part, Some(color));
+                }
+            }
+            SettingsMessage::ColorSlid => self.save(),
+            SettingsMessage::ColorCode(code) => {
+                let Some(picker) = &mut dialog.picker else { return Task::none() };
+                // The short form is also how the long one begins, so it waits for Enter.
+                let whole = code.trim().trim_start_matches('#').len() == 6;
+                let color = OwnColor::parse(&code).filter(|_| whole);
+                let part = picker.part;
+                if let Some(color) = color {
+                    picker.show(color);
+                }
+                picker.code = code;
+                if color.is_some() {
+                    self.set_own_color(part, color);
+                    self.save();
+                }
+            }
+            SettingsMessage::UseColorCode => {
+                let Some(picker) = &dialog.picker else { return Task::none() };
+                match OwnColor::parse(&picker.code) {
+                    Some(color) => {
+                        let part = picker.part;
+                        return self.settings_message(SettingsMessage::OwnColor(part, Some(color)));
+                    }
+                    None => dialog.error = Some("Type a color as #1d2025.".to_owned()),
+                }
             }
             SettingsMessage::FontSize(size) => {
                 self.font_size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);

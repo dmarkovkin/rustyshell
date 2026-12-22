@@ -119,6 +119,61 @@ fn a_theme_is_chosen_by_its_picture_and_saved() {
 }
 
 #[test]
+fn a_background_of_one_s_own_is_drawn_everywhere_and_kept_with_its_theme() {
+    use crate::app::color_picker::{Part, THEMES_OWN, part_name};
+    use crate::look::{Look, OwnColor};
+    use crate::terminal::palette::BACKGROUND;
+    let mut app = app("cat");
+    send(&mut app, SettingsMessage::Open);
+    apply(&mut app, |ui| {
+        ui.click(tool_id(part_name(Part::Background))).expect("the color");
+    });
+    assert!(ui(&app).find("Lightness").is_ok(), "the picker is open");
+    assert!(ui(&app).find(THEMES_OWN).is_err(), "nothing to take back yet");
+    for typed in ["#10", "#102", "#102030"] {
+        send(&mut app, SettingsMessage::ColorCode(typed.to_owned()));
+    }
+    let navy = OwnColor::new(0x10, 0x20, 0x30);
+    assert_eq!(app.store.load().own_colors.of(Look::Graphite).background, Some(navy));
+    let _ = ui(&app);
+    assert_eq!(BACKGROUND.rgb(), navy.rgb(), "terminals draw it");
+    assert_eq!(app.theme().palette().background, navy.color(), "and the window");
+
+    send(&mut app, SettingsMessage::Theme(Theme::Light));
+    let _ = ui(&app);
+    assert_ne!(BACKGROUND.rgb(), navy.rgb(), "another theme has its own");
+    send(&mut app, SettingsMessage::Theme(Theme::Graphite));
+    send(&mut app, SettingsMessage::PickColor(Some(Part::Background)));
+    apply(&mut app, |ui| {
+        ui.click(THEMES_OWN).expect("back to the theme's");
+    });
+    assert_eq!(app.store.load().own_colors.of(Look::Graphite).background, None);
+}
+
+#[test]
+fn a_text_color_is_set_by_its_code_and_must_be_readable() {
+    use crate::app::color_picker::{Channel, Part};
+    use crate::look::{INK, Look, OwnColor};
+    let mut app = app("cat");
+    send(&mut app, SettingsMessage::Open);
+    send(&mut app, SettingsMessage::PickColor(Some(Part::Text)));
+    send(&mut app, SettingsMessage::ColorCode("green".to_owned()));
+    send(&mut app, SettingsMessage::UseColorCode);
+    assert!(app.settings.as_ref().is_some_and(|dialog| dialog.error.is_some()));
+    send(&mut app, SettingsMessage::ColorCode("#fa0".to_owned()));
+    send(&mut app, SettingsMessage::UseColorCode);
+    let amber = OwnColor::new(0xff, 0xaa, 0);
+    assert_eq!(app.store.load().own_colors.of(Look::Graphite).text, Some(amber));
+    let _ = ui(&app);
+    assert_eq!(INK.rgb(), amber.rgb());
+    // Slid down to black, it could not be read, and the settings with it.
+    send(&mut app, SettingsMessage::SlideColor(Channel::Lightness, 0.0));
+    send(&mut app, SettingsMessage::ColorSlid);
+    assert!(ui(&app).find("The chosen color cannot be read on this background, so another one is drawn.").is_ok());
+    assert_ne!(INK.rgb(), OwnColor::new(0, 0, 0).rgb());
+}
+
+#[test]
 fn the_desktop_is_followed_only_when_asked_to() {
     let mut app = app("cat");
     app.theme = Theme::System;

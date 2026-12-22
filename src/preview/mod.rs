@@ -104,7 +104,7 @@ fn clean(text: &str) -> String {
     output
 }
 
-pub const TEXT_COLOR: Shade = Shade::new(0xc6cbd4, 0xc3c9d3, 0x30363f);
+pub const TEXT_COLOR: Shade = crate::look::INK;
 pub const MUTED_COLOR: Shade = Shade::new(0x888f9c, 0x969dab, 0x5f6773);
 
 pub const fn colored(color: Shade) -> Ink {
