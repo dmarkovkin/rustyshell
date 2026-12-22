@@ -31,7 +31,9 @@ const BORDER: f32 = 1.0;
 const PREVIEW_FONT_SIZE: f32 = 13.0;
 const MENU_WIDTH: f32 = 200.0;
 /// How wide the panel is where its views and the repository's buttons fit on one line.
-const ROOM_FOR_TOOLS: f32 = 400.0;
+const ROOM_FOR_TOOLS: f32 = 420.0;
+/// The space between the panel's views and the repository's buttons.
+const GIT_GAP: f32 = 8.0;
 /// A list of changes this short shows whole.
 const SHORT_LIST: usize = 6;
 pub const OPEN_EXTERNALLY: &str = "Open in its program";
@@ -387,7 +389,8 @@ pub fn file_panel<'a>(workspace: &'a Workspace, state: PanelState<'a>, held: &He
     // A narrow panel has the repository's buttons on a line of their own.
     let header = match git {
         Some(git) if state.width < ROOM_FOR_TOOLS => column![row![views, space, tools].align_y(Alignment::Center), git].spacing(4),
-        git => column![row![views, space].push(git).push(tools).align_y(Alignment::Center)],
+        // Beside the views they belong to, apart from the buttons of the panel itself.
+        git => column![row![views].push(git).push(space).push(tools).spacing(GIT_GAP).align_y(Alignment::Center)],
     };
     let body = match (panel.mode, &workspace.git) {
         (PanelMode::Files, _) => files_body(panel, state, held),

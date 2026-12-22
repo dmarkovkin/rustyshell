@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
-use iced::advanced::graphics::text::cosmic_text::{self, Buffer, Metrics, SwashCache, SwashContent};
+use iced::advanced::graphics::text::cosmic_text::{self, Buffer, CacheKeyFlags, FontSystem, Metrics, PhysicalGlyph, SwashCache, SwashContent, fontdb};
 use iced::advanced::graphics::text::{font_system, to_attributes};
 use iced::advanced::image::{self, FilterMethod, Handle, Image};
 use iced::{Font, Point, Radians, Rectangle, Renderer, font};
@@ -179,6 +179,25 @@ impl<'a> Row<'a> {
     }
 }
 
+/// The face the terminal's font has for plain text, and where its text stands in a row. All
+/// text stands there, also when another font has to help out with a character.
+#[derive(Clone, Copy)]
+struct OwnFace {
+    id: fontdb::ID,
+    baseline: i32,
+}
+
+fn same_family(system: &FontSystem, one: fontdb::ID, other: fontdb::ID) -> bool {
+    let (Some(one), Some(other)) = (system.db().face(one), system.db().face(other)) else { return one == other };
+    one.families.iter().any(|(name, _)| other.families.iter().any(|(family, _)| family == name))
+}
+
+/// Whether the font draws any weight itself, so its bold needs no face of its own.
+fn has_every_weight(system: &mut FontSystem, id: fontdb::ID) -> bool {
+    let font = system.get_font(id, fontdb::Weight::NORMAL);
+    font.is_some_and(|font| font.as_swash().variations().find_by_tag(u32::from_be_bytes(*b"wght")).is_some())
+}
+
 pub struct Rasterizer {
     font: Font,
     /// Font size in physical pixels.
@@ -186,6 +205,7 @@ pub struct Rasterizer {
     cell_width: usize,
     cell_height: usize,
     swash: SwashCache,
+    own: Option<OwnFace>,
     glyphs: HashMap<GlyphKey, Vec<Layer>>,
     rows: HashMap<u64, Handle>,
     used: HashMap<u64, Handle>,
@@ -199,46 +219,83 @@ impl Rasterizer {
             cell_width,
             cell_height,
             swash: SwashCache::new(),
+            own: None,
             glyphs: HashMap::new(),
             rows: HashMap::new(),
             used: HashMap::new(),
         }
     }
 
-    fn rasterize(&mut self, key: GlyphKey) -> Vec<Layer> {
-        let weight = if key.bold { font::Weight::Bold } else { font::Weight::Normal };
-        let style = if key.italic { font::Style::Italic } else { font::Style::Normal };
+    /// The glyphs of a text in the terminal's font, and the height of its baseline.
+    fn lay_out(&self, system: &mut FontSystem, text: &str, bold: bool, italic: bool) -> (f32, Vec<PhysicalGlyph>) {
+        let weight = if bold { font::Weight::Bold } else { font::Weight::Normal };
+        let style = if italic { font::Style::Italic } else { font::Style::Normal };
         let attributes = to_attributes(Font { weight, style, ..self.font });
+        let mut buffer = Buffer::new(system, Metrics::new(self.size, self.cell_height as f32));
+        buffer.set_size(system, Some(LAYOUT_WIDTH), Some(self.cell_height as f32 * 2.0));
+        buffer.set_text(system, text, &attributes, cosmic_text::Shaping::Advanced, None);
+        let line = buffer.layout_runs().next();
+        line.map_or((0.0, Vec::new()), |run| (run.line_y, run.glyphs.iter().map(|glyph| glyph.physical((0.0, 0.0), 1.0)).collect()))
+    }
 
+    fn own_face(&mut self, system: &mut FontSystem) -> Option<OwnFace> {
+        if self.own.is_none() {
+            let (baseline, glyphs) = self.lay_out(system, "M", false, false);
+            self.own = glyphs.first().map(|glyph| OwnFace { id: glyph.cache_key.font_id, baseline: baseline.round() as i32 });
+        }
+        self.own
+    }
+
+    fn rasterize(&mut self, key: GlyphKey) -> Vec<Layer> {
         let mut system = font_system().write().expect("font system lock");
         let system = system.raw();
-        let metrics = Metrics::new(self.size, self.cell_height as f32);
-        let mut buffer = Buffer::new(system, metrics);
-        buffer.set_size(system, Some(LAYOUT_WIDTH), Some(self.cell_height as f32 * 2.0));
+        let Some(own) = self.own_face(system) else { return Vec::new() };
         let text = key.character.to_string();
-        buffer.set_text(system, &text, &attributes, cosmic_text::Shaping::Advanced, None);
+        let (_, mut glyphs) = self.lay_out(system, &text, key.bold, key.italic);
+
+        // A family without a bold or an italic face would have those words in another font, or
+        // plain. Its plain glyphs are made bold or slanted instead.
+        let foreign = |system: &FontSystem, glyphs: &[PhysicalGlyph]| glyphs.iter().any(|glyph| !same_family(system, glyph.cache_key.font_id, own.id));
+        if foreign(system, &glyphs) {
+            let (_, plain) = self.lay_out(system, &text, false, false);
+            if !foreign(system, &plain) {
+                glyphs = plain;
+            }
+        }
+        let mut twice = false;
+        if !foreign(system, &glyphs) {
+            for glyph in &mut glyphs {
+                let id = glyph.cache_key.font_id;
+                let Some((weight, style)) = system.db().face(id).map(|face| (face.weight, face.style)) else { continue };
+                if key.bold && weight < fontdb::Weight::SEMIBOLD {
+                    glyph.cache_key.font_weight = fontdb::Weight::BOLD;
+                    twice |= !has_every_weight(system, id);
+                }
+                if key.italic && style == fontdb::Style::Normal {
+                    glyph.cache_key.flags |= CacheKeyFlags::FAKE_ITALIC;
+                }
+            }
+        }
 
         let mut layers = Vec::new();
-        for run in buffer.layout_runs() {
-            let baseline = run.line_y.round() as i32;
-            for glyph in run.glyphs {
-                let physical = glyph.physical((0.0, 0.0), 1.0);
-                let Some(image) = self.swash.get_image_uncached(system, physical.cache_key) else {
-                    continue;
-                };
-                let coverage = match image.content {
-                    SwashContent::Mask => Coverage::Mask(image.data),
-                    SwashContent::Color => Coverage::Color(image.data),
-                    SwashContent::SubpixelMask => continue,
-                };
-                layers.push(Layer {
-                    x: physical.x + image.placement.left,
-                    y: physical.y + baseline - image.placement.top,
-                    width: image.placement.width as usize,
-                    height: image.placement.height as usize,
-                    coverage,
-                });
+        for glyph in glyphs {
+            let Some(image) = self.swash.get_image_uncached(system, glyph.cache_key) else { continue };
+            let coverage = match image.content {
+                SwashContent::Mask => Coverage::Mask(image.data),
+                SwashContent::Color => Coverage::Color(image.data),
+                SwashContent::SubpixelMask => continue,
+            };
+            let layer = Layer {
+                x: glyph.x + image.placement.left,
+                y: glyph.y + own.baseline - image.placement.top,
+                width: image.placement.width as usize,
+                height: image.placement.height as usize,
+                coverage,
+            };
+            if twice && let Coverage::Mask(mask) = &layer.coverage {
+                layers.push(Layer { x: layer.x + 1, coverage: Coverage::Mask(mask.clone()), ..layer });
             }
+            layers.push(layer);
         }
         layers
     }

@@ -1025,9 +1025,10 @@ fn the_buttons_for_commits_lie_on_top_with_the_number_to_push() {
         let views = view.find("History").expect("views").bounds();
         let branches = view.find(tool_id("Branches: switch or create")).expect("branches").bounds();
         let push = view.find(tool_id("Push")).expect("push").bounds();
-        let close = view.find(tool_id("Close  Ctrl+Shift+E")).expect("close").bounds();
+        let refresh = view.find(tool_id("Refresh")).expect("refresh").bounds();
         if beside {
-            assert!(branches.x > views.x + views.width && push.x + push.width <= close.x, "{views:?} {branches:?} {push:?}");
+            assert!(branches.x > views.x + views.width, "{views:?} {branches:?}");
+            assert!(refresh.x - (push.x + push.width) > 16.0, "apart from the panel's own buttons: {push:?} {refresh:?}");
         } else {
             assert!(branches.y > views.y + views.height, "a narrow panel has them on a line of their own");
         }

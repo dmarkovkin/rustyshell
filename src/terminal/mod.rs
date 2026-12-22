@@ -9,6 +9,8 @@ pub mod mouse;
 pub mod paths;
 pub mod palette;
 pub mod raster;
+#[cfg(windows)]
+mod steady_pty;
 pub mod view;
 mod tree;
 mod watch;
@@ -280,6 +282,8 @@ impl Terminal {
         let pid = pty.child().id();
         #[cfg(windows)]
         let pid = pty.child_watcher().pid().map_or(0, std::num::NonZeroU32::get);
+        #[cfg(windows)]
+        let pty = steady_pty::SteadyPty::new(pty);
         let root = Arc::new(tree::Root::new(pid));
 
         // Programs may not touch the clipboard through OSC 52.

@@ -11,6 +11,8 @@ mod data_folders;
 mod docker;
 mod environment;
 mod executable;
+#[cfg(windows)]
+mod fonts;
 mod folder_dialog;
 mod git;
 mod graph;
@@ -89,6 +91,8 @@ fn window_settings(own_frame: bool) -> window::Settings {
 }
 
 fn run(launch: Launch) -> Result<(), String> {
+    #[cfg(windows)]
+    fonts::choose_monospace();
     let store = Store::in_user_config()?;
     let saves = store.saves();
     let app = App::new(launch, store);

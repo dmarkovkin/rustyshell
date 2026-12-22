@@ -136,3 +136,34 @@ fn a_combining_mark_stays_in_its_cell() {
     );
     assert_eq!(raster.glyphs.len(), 3);
 }
+
+/// The rows of pixels a text reaches, from the top one to the bottom one.
+fn reach(text: &str, bold: bool, italic: bool) -> (usize, usize) {
+    let mut shown = frame(text, WHITE);
+    shown.runs[0].style = Style { bold, italic, ..shown.runs[0].style };
+    let pixels = pixels(&shown);
+    let inked: Vec<usize> = pixels.chunks(COLUMNS * 8 * 4).enumerate().filter(|(_, line)| differs_from_background(line)).map(|(row, _)| row).collect();
+    (inked[0], inked[inked.len() - 1])
+}
+
+#[test]
+fn bold_and_italic_words_stand_on_the_line_of_the_others() {
+    #[cfg(windows)]
+    crate::fonts::choose_monospace();
+    for text in ["ннн", "nnn", "НHН"] {
+        let (_, plain) = reach(text, false, false);
+        for (bold, italic) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(reach(text, bold, italic).1, plain, "{text}, bold: {bold}, italic: {italic}");
+        }
+    }
+}
+
+#[test]
+fn bold_and_italic_look_different() {
+    let plain = pixels(&frame("нN", WHITE));
+    for (bold, italic) in [(true, false), (false, true)] {
+        let mut shown = frame("нN", WHITE);
+        shown.runs[0].style = Style { bold, italic, ..shown.runs[0].style };
+        assert_ne!(pixels(&shown), plain, "bold: {bold}, italic: {italic}");
+    }
+}

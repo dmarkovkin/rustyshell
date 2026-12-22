@@ -2790,6 +2790,7 @@ dependencies = [
  "image",
  "libc",
  "mxc-sdk",
+ "polling",
  "pulldown-cmark",
  "serde",
  "serde_json",
