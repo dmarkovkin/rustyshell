@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::environment::Variable;
 use crate::library::SavedCommand;
+use crate::look::Theme;
 use crate::sandbox::{Access, Isolation};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::ColorScheme;
@@ -63,6 +64,8 @@ pub struct SavedState {
     pub commands: Vec<SavedCommand>,
     /// The shell new tabs start with. Without one, the system's default.
     pub shell: Option<ShellCommand>,
+    /// The look of the window.
+    pub theme: Theme,
     /// The base colors of terminals.
     pub colors: ColorScheme,
     /// The widths the user dragged the sidebar and the file panel to.
@@ -90,6 +93,7 @@ impl Default for SavedState {
             git_email: None,
             commands: Vec::new(),
             shell: None,
+            theme: Theme::default(),
             colors: ColorScheme::default(),
             sidebar_width: None,
             files_width: None,

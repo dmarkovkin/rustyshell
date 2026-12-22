@@ -302,7 +302,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LargeView<'_, Message> {
                 width: SCROLLBAR_WIDTH,
                 height,
             };
-            renderer.with_layer(bounds, |renderer| renderer.fill_quad(Quad { bounds: thumb, ..Quad::default() }, SCROLLBAR));
+            renderer.with_layer(bounds, |renderer| renderer.fill_quad(Quad { bounds: thumb, ..Quad::default() }, SCROLLBAR.color()));
         }
     }
 

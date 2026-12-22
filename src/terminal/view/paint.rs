@@ -5,25 +5,25 @@ use iced::advanced::Renderer as _;
 use iced::advanced::renderer::Quad;
 use iced::advanced::text::{self, LineHeight, Shaping, Wrapping};
 use iced::alignment::Vertical;
-use iced::{Color, Pixels, Point, Rectangle, Renderer, Size};
+use iced::{Pixels, Point, Rectangle, Renderer, Size};
 
 use super::{State, grid_origin};
-use crate::terminal::{Terminal, palette};
+use crate::look::{self, Shade};
+use crate::terminal::Terminal;
 use crate::terminal::frame::Frame;
-use crate::terminal::palette::ColorScheme;
+use crate::terminal::palette::{BACKGROUND, ColorScheme};
 use crate::terminal::raster::{draw_rows, place_image, place_rows, plain_image};
 
-const BACKGROUND: Color = Color::from_rgb8(palette::BACKGROUND.r, palette::BACKGROUND.g, palette::BACKGROUND.b);
-const SCROLLBAR: Color = Color::from_rgb8(0x58, 0x5b, 0x70);
-const LINK: Color = Color::from_rgb8(0x89, 0xb4, 0xfa);
-const LINK_PANEL: Color = Color::from_rgb8(0x31, 0x32, 0x44);
+const SCROLLBAR: Shade = Shade::new(0x585b70, 0x626a7a, 0xb4bac4);
+const LINK: Shade = Shade::new(0x89b4fa, 0x89b4fa, 0x1f5fbf);
+const LINK_PANEL: Shade = Shade::new(0x313244, 0x3a404c, 0xdfe5ee);
 const SCROLLBAR_WIDTH: f32 = 3.0;
 const MIN_THUMB: f32 = 16.0;
 const MAX_LINK_LABEL: usize = 120;
 const LABEL_LAYOUT_WIDTH: f32 = 100_000.0;
 
-fn fill(renderer: &mut Renderer, bounds: Rectangle, color: Color) {
-    renderer.fill_quad(Quad { bounds, ..Quad::default() }, color);
+fn fill(renderer: &mut Renderer, bounds: Rectangle, color: Shade) {
+    renderer.fill_quad(Quad { bounds, ..Quad::default() }, color.color());
 }
 
 /// How far the margin reaches under the rows, so no gap opens where the two are rounded to
@@ -45,7 +45,7 @@ impl State {
         if strips.len() > 16 {
             strips.clear();
         }
-        let handle = strips.entry((width, height)).or_insert_with(|| plain_image(width, height, palette::BACKGROUND)).clone();
+        let handle = strips.entry((width, height, look::current())).or_insert_with(|| plain_image(width, height, BACKGROUND.rgb())).clone();
         let bounds = Rectangle { width: width as f32 / self.scale, height: height as f32 / self.scale, ..strip };
         place_image(renderer, handle, bounds);
     }
@@ -143,7 +143,7 @@ impl State {
                 wrapping: Wrapping::None,
             },
             area.position(),
-            LINK,
+            LINK.color(),
             area,
         );
     }

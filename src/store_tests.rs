@@ -41,6 +41,7 @@ fn sample() -> SavedState {
         git_name: Some("Me".to_owned()),
         git_email: Some("me@example.com".to_owned()),
         commands: vec![SavedCommand::new("gs", "git status").expect("command")],
+        theme: crate::look::Theme::System,
         colors: crate::terminal::palette::ColorScheme::Tango,
         sidebar_width: Some(300.0),
         files_width: None,

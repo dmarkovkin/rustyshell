@@ -22,6 +22,7 @@ use super::input::Shortcut;
 use crate::preview::selection::Held;
 use super::paths::PrintedPath;
 use super::palette::ColorScheme;
+use crate::look::Look;
 use super::links::Link;
 use super::raster::Rasterizer;
 use super::{GridSize, Terminal};
@@ -53,7 +54,7 @@ struct State {
     scale: f32,
     raster: RefCell<Option<Rasterizer>>,
     /// Images of the background for the margin around the rows, by their size in pixels.
-    strips: RefCell<std::collections::HashMap<(u32, u32), iced::advanced::image::Handle>>,
+    strips: RefCell<std::collections::HashMap<(u32, u32, Look), iced::advanced::image::Handle>>,
     cell: Size,
     modifiers: keyboard::Modifiers,
     preedit: String,

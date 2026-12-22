@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use iced::widget::{Id, button, checkbox, column, container, row, text, text_input};
-use iced::{Alignment, Color, Element, Length};
+use iced::{Alignment, Element, Length};
 
 use super::icons::{Icon, labeled_button, row_button};
 use super::modal::modal;
@@ -137,7 +137,7 @@ fn file_row(change: &Change, included: bool) -> Element<'_, Message> {
     let toggle = Message::CommitToggleFile(change.path.clone());
     row![
         checkbox(included).on_toggle(move |_| toggle.clone()),
-        text(change.letter().to_string()).size(SMALL_TEXT_SIZE).color(Color::from_rgb8(color.r, color.g, color.b)),
+        text(change.letter().to_string()).size(SMALL_TEXT_SIZE).color(color),
         container(text(path).size(SMALL_TEXT_SIZE).color(if included { TEXT } else { FAINT }).wrapping(text::Wrapping::None))
             .clip(true)
             .width(Length::Fill),

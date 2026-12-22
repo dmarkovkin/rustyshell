@@ -5,13 +5,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use alacritty_terminal::vte::ansi::Rgb;
 
 use super::{Line, ListRow, PLAIN, RowMark, colored};
+use crate::look::Shade;
 
 /// Keeps a huge folder from stalling the window.
 const MAX_ENTRIES_PER_FOLDER: usize = 2000;
-const FOLDER_COLOR: Rgb = Rgb { r: 0x61, g: 0xaf, b: 0xef };
+const FOLDER_COLOR: Shade = Shade::new(0x61afef, 0x61afef, 0x1f5fbf);
 
 #[derive(Clone)]
 struct Row {

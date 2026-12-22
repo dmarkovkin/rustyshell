@@ -8,6 +8,7 @@ use super::links::{Candidate, LinkMessage};
 use super::modal::modal;
 use super::icons::{Icon, row_button};
 use super::style::{self, ACCENT, BRIGHT, ERROR, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, TEXT_SIZE, YELLOW};
+use crate::look::Shade;
 use crate::link::{Approval, MemberView, Reach, Rights};
 
 const WIDTH: f32 = 600.0;
@@ -16,10 +17,10 @@ const LIST_HEIGHT: f32 = 220.0;
 const APPROVAL_HEIGHT: f32 = 260.0;
 
 /// The colors linked terminals wear, in the order they are handed out.
-const LINK_COLORS: [Color; 6] = [ACCENT, style::ORANGE, style::GREEN, style::PURPLE, style::CYAN, YELLOW];
+const LINK_COLORS: [Shade; 6] = [ACCENT, style::ORANGE, style::GREEN, style::PURPLE, style::CYAN, YELLOW];
 
 /// The color of a linked terminal; past six they repeat.
-pub fn link_color(color: u8) -> Color {
+pub fn link_color(color: u8) -> Shade {
     LINK_COLORS[usize::from(color) % LINK_COLORS.len()]
 }
 
@@ -60,7 +61,7 @@ fn warnings(me: &MemberView, peers: &[MemberView]) -> Vec<&'static str> {
 
 fn candidate_line(candidate: &Candidate) -> Element<'static, Message> {
     let mark = if candidate.linked { "linked" } else { "link" };
-    let color = candidate.color.map_or(Color::TRANSPARENT, link_color);
+    let color = candidate.color.map_or(Color::TRANSPARENT, |color| link_color(color).into());
     let label = row![
         style::dot(color),
         container(text(candidate.label.clone()).size(TEXT_SIZE).font(Font::MONOSPACE).color(if candidate.linked { BRIGHT } else { TEXT }))
@@ -86,7 +87,7 @@ pub struct LinkState<'a> {
 
 pub fn link_dialog(state: LinkState<'_>) -> Element<'_, Message> {
     let close = row_button(Icon::Close, MUTED, Message::Escape);
-    let own = state.me.as_ref().map_or(Color::TRANSPARENT, |me| link_color(me.color));
+    let own = state.me.as_ref().map_or(Color::TRANSPARENT, |me| link_color(me.color).into());
     let title = row![
         style::dot(own),
         text("Link").size(TEXT_SIZE).color(TEXT),
@@ -109,8 +110,8 @@ pub fn link_dialog(state: LinkState<'_>) -> Element<'_, Message> {
         items = items.push(text(error).size(SMALL_TEXT_SIZE).color(ERROR));
     }
     if let Some(me) = &state.me {
-        let rights = row(Rights::ALL.iter().map(|rights| choice(rights.label().to_owned(), me.rights == *rights, LinkMessage::Rights(*rights)))).spacing(4);
-        items = items.push(column![text("Linked terminals may").size(SMALL_TEXT_SIZE).color(FAINT), rights].spacing(6));
+        let rights = row(Rights::ALL.iter().map(|rights| choice(rights.label().to_owned(), me.rights == *rights, LinkMessage::Rights(*rights)))).spacing(2);
+        items = items.push(column![text("Linked terminals may").size(SMALL_TEXT_SIZE).color(FAINT), style::segments(rights)].spacing(6));
         for warning in warnings(me, &state.peers) {
             items = items.push(text(warning).size(SMALL_TEXT_SIZE).color(YELLOW));
         }

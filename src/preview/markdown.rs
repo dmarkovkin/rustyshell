@@ -3,18 +3,17 @@
 //! Links stay text with their address shown, and images become a label. Nothing is fetched,
 //! and raw HTML is shown as written.
 
-use alacritty_terminal::vte::ansi::Rgb;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::highlight::highlight;
-use super::{Line, MUTED_COLOR, PLAIN, colored};
-use crate::terminal::frame::Style;
+use super::{Ink, Line, MUTED_COLOR, PLAIN, colored};
+use crate::look::Shade;
 
-const HEADING_COLOR: Rgb = Rgb { r: 0xd1, g: 0x9a, b: 0x66 };
-const LINK_COLOR: Rgb = Rgb { r: 0x61, g: 0xaf, b: 0xef };
-const CODE_COLOR: Rgb = Rgb { r: 0xe5, g: 0xc0, b: 0x7b };
-const CODE_BACKGROUND: Rgb = Rgb { r: 0x15, g: 0x17, b: 0x1b };
-const MUTED: Style = colored(MUTED_COLOR);
+const HEADING_COLOR: Shade = Shade::new(0xd19a66, 0xd19a66, 0x9a5200);
+const LINK_COLOR: Shade = Shade::new(0x61afef, 0x61afef, 0x1f5fbf);
+const CODE_COLOR: Shade = Shade::new(0xe5c07b, 0xe5c07b, 0x855800);
+const CODE_BACKGROUND: Shade = Shade::new(0x15171b, 0x1f2329, 0xeef0f4);
+const MUTED: Ink = colored(MUTED_COLOR);
 const RULE_WIDTH: usize = 40;
 
 #[derive(Default)]
@@ -32,13 +31,13 @@ struct Renderer {
 }
 
 impl Renderer {
-    fn style(&self) -> Style {
+    fn style(&self) -> Ink {
         let color = match (self.heading, self.link.is_some()) {
             (true, _) => HEADING_COLOR,
             (false, true) => LINK_COLOR,
             (false, false) => PLAIN.color,
         };
-        Style {
+        Ink {
             color,
             bold: self.bold > 0 || self.heading,
             italic: self.italic > 0,

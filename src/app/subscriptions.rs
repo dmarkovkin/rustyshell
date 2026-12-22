@@ -13,6 +13,7 @@ use super::links::LinkMessage;
 use super::slots::SlotMessage;
 use super::window_frame::WindowMessage;
 use super::{App, Message};
+use crate::look::Theme;
 
 /// Hands the event channel to the subscription that drains it.
 #[derive(Clone)]
@@ -119,14 +120,20 @@ impl App {
         } else {
             Subscription::none()
         };
-        let drag = Subscription::batch([drag, closing, resized, confirm]);
+        let desktop = if self.theme == Theme::System {
+            iced::event::listen_with(|event, _, _| matches!(event, Event::Window(window::Event::Focused)).then_some(Message::AskDesktop))
+        } else {
+            Subscription::none()
+        };
+        let drag = Subscription::batch([drag, closing, resized, confirm, desktop]);
         if self.keyboard_is_free() {
             return Subscription::batch([terminals, links, scale, drag]);
         }
         // Input widgets swallow these keys, so listen before they do.
         let keys = iced::event::listen_with(|event, _, _| match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(key), .. }) => match key {
+            Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(key), modifiers, .. }) => match key {
                 Named::Escape => Some(Message::Escape),
+                Named::Enter => Some(Message::Enter { run: modifiers.control() }),
                 Named::Tab => Some(Message::CompletePath),
                 Named::ArrowUp => Some(Message::StepSelection(-1)),
                 Named::ArrowDown => Some(Message::StepSelection(1)),

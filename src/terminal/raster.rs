@@ -62,7 +62,8 @@ fn blend(target: &mut [u8], color: [u8; 3], alpha: u32) {
 
 impl Canvas {
     fn new(width: usize, height: usize) -> Self {
-        let pixels = [BACKGROUND.r, BACKGROUND.g, BACKGROUND.b, 255].repeat(width * height);
+        let Rgb { r, g, b } = BACKGROUND.rgb();
+        let pixels = [r, g, b, 255].repeat(width * height);
         Self { pixels, width, height }
     }
 
@@ -162,6 +163,7 @@ impl<'a> Row<'a> {
     fn content_hash(&self, columns: usize) -> u64 {
         let mut hasher = DefaultHasher::new();
         columns.hash(&mut hasher);
+        hash_color(BACKGROUND.rgb(), &mut hasher);
         hash_spans(self.backgrounds, &mut hasher);
         hash_spans(self.underlines, &mut hasher);
         hash_spans(self.strikeouts, &mut hasher);

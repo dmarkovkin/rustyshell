@@ -11,11 +11,12 @@ use iced::advanced::text::{self, Paragraph as _, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell};
 use iced::mouse::{self, Button, ScrollDelta};
-use iced::{Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, Vector, alignment, window};
+use iced::{Border, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, Vector, alignment, window};
 
 use super::icons::{Icon, picture};
 use super::style::{CONTROL_RADIUS, FAINT, HOVER, SELECTED, SURFACE, TEXT_SIZE};
 use super::top_bar::SEMIBOLD;
+use crate::look::Shade;
 use crate::preview::lines::{MIN_THUMB, WHEEL_LINES};
 use crate::preview::{ListRow, RowMark};
 
@@ -34,7 +35,7 @@ const SCROLLBAR_WIDTH: f32 = 4.0;
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
 /// A piece of a row, shaped once: where it starts in the row, and its color.
-type Shaped = (Paragraph, f32, Color);
+type Shaped = (Paragraph, f32, Shade);
 
 /// The shaped rows in view, for as long as the same ones are.
 struct Shown {
@@ -63,10 +64,6 @@ impl<'a, Message> ListView<'a, Message> {
     }
 }
 
-fn color(rgb: alacritty_terminal::vte::ansi::Rgb) -> Color {
-    Color::from_rgb8(rgb.r, rgb.g, rgb.b)
-}
-
 fn shape(words: &str, font: Font) -> Paragraph {
     Paragraph::with_text(text::Text {
         content: words,
@@ -85,13 +82,13 @@ fn shape_row(row: &ListRow, font: Font) -> Vec<Shaped> {
     let start = MARGIN + row.depth as f32 * INDENT;
     let mut shaped = Vec::with_capacity(row.line.pieces.len() + 1);
     if let RowMark::Letter(letter, tint) = row.mark {
-        shaped.push((shape(&letter.to_string(), font), start, color(tint)));
+        shaped.push((shape(&letter.to_string(), font), start, tint));
     }
     let mut x = if row.mark == RowMark::None { start } else { start + MARK_WIDTH };
     for piece in &row.line.pieces {
         let paragraph = shape(&piece.text, if piece.style.bold { SEMIBOLD } else { font });
         let width = paragraph.min_width();
-        shaped.push((paragraph, x, color(piece.style.color)));
+        shaped.push((paragraph, x, piece.style.color));
         x += width;
     }
     shaped
@@ -205,16 +202,16 @@ impl<Message> Widget<Message, Theme, Renderer> for ListView<'_, Message> {
                 let hovered = state.hovered == Some(state.offset + index);
                 if row.selected || hovered {
                     let border = Border { radius: CONTROL_RADIUS.into(), ..Border::default() };
-                    renderer.fill_quad(Quad { bounds: line, border, ..Quad::default() }, if row.selected { SELECTED } else { HOVER });
+                    renderer.fill_quad(Quad { bounds: line, border, ..Quad::default() }, if row.selected { SELECTED } else { HOVER }.color());
                 }
                 if let RowMark::Folder { open } = row.mark {
-                    let arrow = picture(if open { Icon::Down } else { Icon::Next }, Size::new(ARROW, ARROW), FAINT, renderer);
+                    let arrow = picture(if open { Icon::Down } else { Icon::Next }, Size::new(ARROW, ARROW), FAINT.color(), renderer);
                     let at = Vector::new(line.x + MARGIN + row.depth as f32 * INDENT, line.y + (ROW_HEIGHT - ARROW) / 2.0);
                     renderer.with_translation(at, |renderer| renderer.draw_geometry(arrow));
                 }
                 for (paragraph, x, color) in shaped {
                     let at = Point::new(line.x + x, line.y + (ROW_HEIGHT - paragraph.min_height()) / 2.0);
-                    renderer.fill_paragraph(paragraph, at, *color, line);
+                    renderer.fill_paragraph(paragraph, at, color.color(), line);
                 }
             }
             if self.rows.len() > state.visible {

@@ -13,23 +13,23 @@ use iced::advanced::layout::{self, Layout, Limits, Node};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::mouse::{self, Button, ScrollDelta};
-use alacritty_terminal::vte::ansi::Rgb;
-use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Element, Event, Font, Length, Point, Rectangle, Renderer, Size, Theme};
 use unicode_width::UnicodeWidthChar;
 
 use super::search::Match;
 use super::selection::{self, Held, Range, Selection, Unit};
 use super::{Line, Piece};
+use crate::look::Shade;
 use crate::terminal::frame::{Frame, Span, TextRun};
 use crate::terminal::raster::{Rasterizer, draw_rows};
 use crate::terminal::view::cell_size;
 
 pub const PADDING: f32 = 4.0;
 pub const WHEEL_LINES: f32 = 3.0;
-pub const SCROLLBAR: Color = Color::from_rgb8(0x58, 0x5b, 0x70);
-const MATCH_BACKGROUND: Rgb = Rgb { r: 0x3c, g: 0x42, b: 0x4d };
-const CURRENT_BACKGROUND: Rgb = Rgb { r: 0x8a, g: 0x5a, b: 0x2b };
-const SELECTION_BACKGROUND: Rgb = Rgb { r: 0x2f, g: 0x46, b: 0x59 };
+pub const SCROLLBAR: Shade = Shade::new(0x585b70, 0x626a7a, 0xb4bac4);
+const MATCH_BACKGROUND: Shade = Shade::new(0x3c424d, 0x4a5160, 0xdbe0e8);
+const CURRENT_BACKGROUND: Shade = Shade::new(0x8a5a2b, 0x8a5a2b, 0xffd58a);
+const SELECTION_BACKGROUND: Shade = Shade::new(0x2f4659, 0x3a5268, 0xc7dcf7);
 pub const SCROLLBAR_WIDTH: f32 = 3.0;
 pub const MIN_THUMB: f32 = 16.0;
 
@@ -93,7 +93,7 @@ fn add_piece(piece: &Piece, row: usize, column: &mut usize, limit: usize, frame:
         if cells == 2 {
             frame.runs.extend(run.take());
             let text = character.to_string();
-            frame.runs.push(TextRun { row, column: *column, cells, wide: true, text, style: piece.style });
+            frame.runs.push(TextRun { row, column: *column, cells, wide: true, text, style: piece.style.into() });
         } else {
             let current = run.get_or_insert_with(|| TextRun {
                 row,
@@ -101,7 +101,7 @@ fn add_piece(piece: &Piece, row: usize, column: &mut usize, limit: usize, frame:
                 cells: 0,
                 wide: false,
                 text: String::new(),
-                style: piece.style,
+                style: piece.style.into(),
             });
             current.text.push(character);
             current.cells += cells;
@@ -146,7 +146,7 @@ fn mark_row(frame: &mut Frame, line: &Line, visual: VisualRow, end: Option<usize
         }
         let Some((column, cells)) = cells_of(line, visual, end, item.start, item.start + item.length) else { continue };
         let color = if marks.current == Some(first + offset) { CURRENT_BACKGROUND } else { MATCH_BACKGROUND };
-        frame.backgrounds.push(Span { row, column, cells, color });
+        frame.backgrounds.push(Span { row, column, cells, color: color.rgb() });
     }
 }
 
@@ -173,7 +173,7 @@ pub fn select_rows(frame: &mut Frame, shown: Shown<'_>, selection: &Selection) {
         let column = column.min(shown.columns);
         let cells = cells.min(shown.columns - column);
         if cells > 0 {
-            frame.backgrounds.push(Span { row, column, cells, color: SELECTION_BACKGROUND });
+            frame.backgrounds.push(Span { row, column, cells, color: SELECTION_BACKGROUND.rgb() });
         }
     }
 }
@@ -194,7 +194,7 @@ pub fn build_frame(
         let end = row_end(rows, first + row);
         let cells = end.map_or(usize::MAX, |end| end - visual.start);
         if let Some(color) = line.background {
-            frame.backgrounds.push(Span { row, column: 0, cells: columns, color });
+            frame.backgrounds.push(Span { row, column: 0, cells: columns, color: color.rgb() });
         }
         mark_row(&mut frame, line, *visual, end, row, marks);
         let mut column = 0;
@@ -484,7 +484,7 @@ impl<Message> Widget<Message, Theme, Renderer> for LinesView<'_> {
                 height,
             };
             renderer.with_layer(bounds, |renderer| {
-                renderer.fill_quad(Quad { bounds: thumb, ..Quad::default() }, SCROLLBAR);
+                renderer.fill_quad(Quad { bounds: thumb, ..Quad::default() }, SCROLLBAR.color());
             });
         }
     }
@@ -531,12 +531,17 @@ mod tests {
             .collect()
     }
 
-    fn spans(text: &str, columns: usize, found: &[Match], current: Option<usize>) -> Vec<(usize, usize, usize, Rgb)> {
+    /// Which of the marks a color is.
+    fn shade(color: alacritty_terminal::vte::ansi::Rgb) -> Shade {
+        [MATCH_BACKGROUND, CURRENT_BACKGROUND, SELECTION_BACKGROUND].into_iter().find(|shade| shade.rgb() == color).expect("a mark")
+    }
+
+    fn spans(text: &str, columns: usize, found: &[Match], current: Option<usize>) -> Vec<(usize, usize, usize, Shade)> {
         let lines = [line(text)];
         let rows = visual_rows(&lines, columns);
         let marks = Marks { matches: found, current };
         let frame = build_frame(&lines, &rows, 0, rows.len(), columns, marks);
-        frame.backgrounds.iter().map(|span| (span.row, span.column, span.cells, span.color)).collect()
+        frame.backgrounds.iter().map(|span| (span.row, span.column, span.cells, shade(span.color))).collect()
     }
 
     #[test]

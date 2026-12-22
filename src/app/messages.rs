@@ -22,6 +22,11 @@ pub enum Message {
     Terminal(TerminalEvent),
     View(Action),
     NewTab,
+    /// Opens a terminal with a shell other than the default.
+    NewTabWith(crate::shells::ShellCommand),
+    ToggleShellMenu,
+    /// Opens the settings at the default shell.
+    ChooseShell,
     /// Opens a terminal in a workspace, whichever is shown.
     NewTabIn(u64),
     /// Shows a terminal of any workspace.
@@ -38,7 +43,9 @@ pub enum Message {
     Escape,
     PathChanged(String),
     CompletePath,
-    /// An arrow key in a list: the command library's or the suggested folders.
+    /// Enter in the search window, with Ctrl held to also run what it pastes.
+    Enter { run: bool },
+    /// An arrow key in a list: the search window's or the suggested folders.
     StepSelection(isize),
     PickSuggestion(String),
     BrowseFolder,
@@ -118,6 +125,9 @@ pub enum Message {
     Link(LinkMessage),
     ToggleKeepAwake,
     Resize(super::resize::ResizeMessage),
+    /// The window got the keyboard back, and the desktop's look may have changed meanwhile.
+    AskDesktop,
+    DesktopLight(bool),
     /// The window's own frame and its closing.
     Window(super::window_frame::WindowMessage),
     /// Opens the selected file in the program the system associates with it.

@@ -96,13 +96,15 @@ impl App {
         (content.into(), Some((PANE_INSET + self.files_width, GAP)))
     }
 
-    /// The card: its frame is only drawn where nothing else is, see [`PaneFrame`].
-    fn card<'a>(&'a self, popup: Option<Popup<'a>>) -> Element<'a, Message> {
+    /// The card: its frame is only drawn where nothing else is, see [`PaneFrame`]. Menus drop
+    /// from its bar while it is `free` of dialogs.
+    fn card<'a>(&'a self, popup: Option<Popup<'a>>, free: bool) -> Element<'a, Message> {
         let (body, gap) = self.workspace_content();
         let bar = top_bar(BarState {
             workspace: self.active_workspace(),
             files_open: self.files_open,
             popup,
+            shells: self.shell_menu.as_deref().filter(|_| free),
             notice: self.notice.as_deref(),
             frame: self.own_frame().then_some(&self.window),
         });
@@ -114,6 +116,7 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        self.apply_look();
         let find = |id: u64| self.workspaces.iter().find(|item| item.record.id == id);
         let dialog = if self.window.confirming_close {
             let (open, working) = self.open_terminals();
@@ -125,6 +128,8 @@ impl App {
         } else if let Some(settings) = &self.settings {
             let current = Current {
                 shell: self.shell.as_ref(),
+                theme: self.theme,
+                font: self.font,
                 font_family: self.font_family.as_deref(),
                 font_size: self.font_size,
                 colors: self.colors,
@@ -135,7 +140,7 @@ impl App {
             };
             Some(settings_dialog(settings, current))
         } else if let Some(palette) = &self.palette {
-            Some(commands_dialog(palette, &self.commands, &self.shown_commands()))
+            Some(commands_dialog(palette, &self.commands, &self.found()))
         } else if let Some(workspace) = self.env_dialog.and_then(find) {
             Some(env_dialog(workspace, &self.env_input, &self.sandbox_read_only))
         } else if let Some((workspace, dialog)) = self.commit_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
@@ -148,7 +153,8 @@ impl App {
             None
         };
         // What drops from a button lies over everything, so it waits while a window is open.
-        let popup = self.popup().filter(|_| dialog.is_none());
+        let free = dialog.is_none();
+        let popup = self.popup().filter(|_| free);
         let beside = |place: Place| popup.filter(|(_, at)| *at == place).map(|(popup, _)| popup);
         let list = sidebar(
             &self.workspaces,
@@ -169,7 +175,7 @@ impl App {
             },
             self.sidebar_width,
         );
-        let window: Element<'_, Message> = container(row![list, handle(Divider::Sidebar), self.card(beside(Place::TopBar))])
+        let window: Element<'_, Message> = container(row![list, handle(Divider::Sidebar), self.card(beside(Place::TopBar), free)])
             .padding(GAP)
             .width(Length::Fill)
             .height(Length::Fill)

@@ -11,9 +11,10 @@ use iced::advanced::layout::{self, Layout, Limits, Node};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{Renderer as _, mouse};
-use iced::{Border, Color, Element, Length, Rectangle, Renderer, Size, Theme};
+use iced::{Border, Element, Length, Rectangle, Renderer, Size, Theme};
 
 use super::style::{BASE, LINE, PANE_RADIUS};
+use crate::look::Shade;
 
 /// How far the strips reach under the content, so no gap opens where the two are rounded to
 /// whole pixels differently.
@@ -58,14 +59,14 @@ impl<Message> Widget<Message, Theme, Renderer> for PaneFrame {
         // Each corner is a small disc. Only its outer quarter stays visible: the strips and the
         // content cover the rest.
         let disc = 2.0 * radius;
-        let border = Border { radius: radius.into(), width: HAIRLINE, color: LINE };
+        let border = Border { radius: radius.into(), width: HAIRLINE, color: LINE.into() };
         for (x, y) in [(left, top), (right - disc, top), (left, bottom - disc), (right - disc, bottom - disc)] {
             let quad = Quad { bounds: Rectangle { x, y, width: disc, height: disc }, border, ..Quad::default() };
-            renderer.fill_quad(quad, BASE);
+            renderer.fill_quad(quad, BASE.color());
         }
-        let mut fill = |x: f32, y: f32, width: f32, height: f32, color: Color| {
+        let mut fill = |x: f32, y: f32, width: f32, height: f32, color: Shade| {
             if width > 0.0 && height > 0.0 {
-                renderer.fill_quad(Quad { bounds: Rectangle { x, y, width, height }, ..Quad::default() }, color);
+                renderer.fill_quad(Quad { bounds: Rectangle { x, y, width, height }, ..Quad::default() }, color.color());
             }
         };
         let under_bar = top + self.bar;

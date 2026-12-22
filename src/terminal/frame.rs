@@ -7,7 +7,7 @@ use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
-use super::palette::{ColorScheme, resolve, resolve_text};
+use super::palette::{ColorScheme, resolve, resolve_cell};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
@@ -77,7 +77,7 @@ impl Frame {
             let cells = if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
 
             let (mut foreground, mut background) =
-                (resolve_text(cell.fg, cell.flags.contains(Flags::BOLD), colors, palette), resolve(cell.bg, colors, palette));
+                resolve_cell(cell.fg, cell.bg, cell.flags.contains(Flags::BOLD), colors, palette);
             let selected = selection.is_some_and(|range| range.contains(indexed.point));
             if cell.flags.contains(Flags::INVERSE) != selected {
                 std::mem::swap(&mut foreground, &mut background);

@@ -2,29 +2,35 @@
 //! branch, the buttons for the panels and dialogs, and the window's own buttons if it has them.
 
 use iced::widget::{button, container, responsive, row, text, tooltip};
+use iced::border::Radius;
 use iced::{Alignment, Element, Font, Length, font};
 
 use super::commands::CommandMessage;
-use super::icons::{Icon, SMALL, icon, tool};
+use super::icons::{Icon, SMALL, icon, tip, tool, tool_id};
 use super::level_menu::{Place, Popup};
 use super::marks::{self, mark};
 use super::popover::popover;
+use super::shell_menu::{ShellItem, shell_menu};
 use super::sidebar::short_path;
 use super::style::{self, ACCENT, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, Status, TEXT_SIZE, level_color};
 use super::window_frame::{WindowState, controls, drag_area};
 use super::{Message, Workspace};
+use crate::look::Shade;
 use crate::git::GitStatus;
 use crate::ssh::SshBookmark;
 use crate::tabs::Tabs;
 
 pub const BAR_HEIGHT: f32 = 46.0;
 /// The branch gives way to the title in a bar narrower than this.
-const ROOM_FOR_BRANCH: f32 = 600.0;
+const ROOM_FOR_BRANCH: f32 = 650.0;
 /// A longer branch name is cut.
 const BRANCH_WIDTH: f32 = 180.0;
 const NOTICE_WIDTH: f32 = 480.0;
 pub const SEMIBOLD: Font = Font { weight: font::Weight::Semibold, ..Font::DEFAULT };
-pub const COMMANDS: &str = "Commands  Ctrl+Shift+P";
+pub const SEARCH: &str = "Search commands, terminals and actions  Ctrl+Shift+P";
+/// Names the buttons that open a terminal in the shown workspace.
+pub const OPEN_TERMINAL: &str = "New terminal here  Ctrl+Shift+T";
+pub const SHELLS: &str = "New terminal with another shell";
 pub const ENVIRONMENT: &str = "Environment";
 pub const FILES: &str = "Files and git  Ctrl+Shift+E";
 
@@ -35,13 +41,15 @@ pub struct BarState<'a> {
     pub files_open: bool,
     /// What the level's button has open.
     pub popup: Option<Popup<'a>>,
+    /// The shells for a new terminal, while their menu is open.
+    pub shells: Option<&'a [ShellItem]>,
     /// Why something the user asked for did not happen.
     pub notice: Option<&'a str>,
     /// The window's state, when the application draws its frame: the bar then holds its buttons.
     pub frame: Option<&'a WindowState>,
 }
 
-fn plain_text<'a>(words: impl text::IntoFragment<'a>, size: f32, color: iced::Color) -> iced::widget::Text<'a> {
+fn plain_text<'a>(words: impl text::IntoFragment<'a>, size: f32, color: Shade) -> iced::widget::Text<'a> {
     text(words).size(size).color(color).wrapping(text::Wrapping::None)
 }
 
@@ -68,6 +76,24 @@ fn title<'a>(state: BarState<'a>) -> Element<'a, Message> {
         line = line.push(plain_text(tab.shell.as_str(), SMALL_TEXT_SIZE, FAINT)).push(plain_text(place, SMALL_TEXT_SIZE, FAINT));
     }
     container(line).clip(true).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center).into()
+}
+
+/// Opens a terminal, and beside it the menu that opens one with another shell. A bookmark's
+/// terminals run what the server gives them.
+fn new_terminal<'a>(workspace: &Workspace, shells: Option<&'a [ShellItem]>) -> Element<'a, Message> {
+    let part = |kind, size, padding: [u16; 2], radius: Radius, hint: &'a str, message| {
+        let content = container(icon(kind, size, style::TEXT)).center_y(SMALL);
+        let control = button(content).padding(padding).style(style::raised_part(radius)).on_press(message);
+        container(tooltip(control, tip(text(hint)), tooltip::Position::Bottom).gap(4)).id(tool_id(hint))
+    };
+    let round = style::CONTROL_RADIUS;
+    let menu = workspace.record.ssh.is_none();
+    let corners = if menu { Radius::default().left(round) } else { round.into() };
+    let mut parts = row![part(Icon::Plus, SMALL, [6, 9], corners, OPEN_TERMINAL, Message::NewTab)].spacing(1);
+    if menu {
+        parts = parts.push(part(Icon::Down, 10.0, [6, 7], Radius::default().right(round), SHELLS, Message::ToggleShellMenu));
+    }
+    popover(parts.into(), shells.map(shell_menu))
 }
 
 /// The workspace's level. A local one opens the menu that changes it.
@@ -112,12 +138,12 @@ fn content<'a>(state: BarState<'a>, width: f32) -> Element<'a, Message> {
     };
     let mut line = row![title].spacing(6).align_y(Alignment::Center);
     if let Some(workspace) = state.workspace {
-        line = line.push(level(workspace, state.popup));
+        line = line.push(new_terminal(workspace, state.shells)).push(level(workspace, state.popup));
         if let Some(status) = workspace.git.as_ref().filter(|_| width >= ROOM_FOR_BRANCH) {
             line = line.push(branch(status));
         }
         line = line.push(style::separator());
-        let mut tools = row![tool(Icon::List, COMMANDS, Message::Commands(CommandMessage::Open), false)].spacing(2);
+        let mut tools = row![tool(Icon::Search, SEARCH, Message::Commands(CommandMessage::Open), false)].spacing(2);
         // A bookmark's terminal runs elsewhere, so local variables and files do not apply.
         if workspace.record.ssh.is_none() && workspace.tabs.is_some() {
             tools = tools

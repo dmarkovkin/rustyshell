@@ -1,7 +1,8 @@
 //! The settings window.
 
 use super::*;
-use crate::app::settings::SettingsMessage;
+use crate::app::settings::{Section, SettingsMessage};
+use crate::look::Theme;
 use crate::app::sidebar::SETTINGS;
 use crate::shells::ShellCommand;
 
@@ -17,8 +18,12 @@ fn the_sidebar_opens_the_settings() {
     });
     assert!(app.settings.is_some());
     assert!(!app.keyboard_is_free());
-    assert!(ui(&app).find("System default").is_ok());
     assert!(ui(&app).find(crate::app::settings_view::VERSION).is_ok());
+    assert!(ui(&app).find("Match system").is_ok());
+    apply(&mut app, |ui| {
+        ui.click("Shell").expect("the section");
+    });
+    assert!(ui(&app).find("System default").is_ok());
 }
 
 #[test]
@@ -72,6 +77,7 @@ fn sandboxes_get_listed_folders_but_never_the_home() {
     send(&mut app, SettingsMessage::Path("/usr".to_owned()));
     send(&mut app, SettingsMessage::AddPath);
     assert_eq!(app.store.load().sandbox_read_only, [std::path::PathBuf::from("/usr")]);
+    send(&mut app, SettingsMessage::Show(Section::Sandboxes));
     assert!(ui(&app).find("/usr").is_ok());
     send(&mut app, SettingsMessage::RemovePath(std::path::PathBuf::from("/usr")));
     assert!(app.store.load().sandbox_read_only.is_empty());
@@ -98,4 +104,39 @@ fn the_color_scheme_is_saved() {
     assert!(ui(&app).find("Tango").is_ok());
     send(&mut app, SettingsMessage::Colors(ColorScheme::Tango));
     assert_eq!(app.store.load().colors, ColorScheme::Tango);
+}
+
+#[test]
+fn a_theme_is_chosen_by_its_picture_and_saved() {
+    let mut app = app("cat");
+    send(&mut app, SettingsMessage::Open);
+    let dark = app.style(&app.theme()).background_color;
+    apply(&mut app, |ui| {
+        ui.click("Light").expect("the theme");
+    });
+    assert_eq!(app.store.load().theme, Theme::Light);
+    assert_ne!(app.style(&app.theme()).background_color, dark);
+}
+
+#[test]
+fn the_desktop_is_followed_only_when_asked_to() {
+    let mut app = app("cat");
+    app.theme = Theme::System;
+    let _ = app.update(Message::DesktopLight(true));
+    let light = app.style(&app.theme()).background_color;
+    let _ = app.update(Message::DesktopLight(false));
+    assert_ne!(app.style(&app.theme()).background_color, light);
+}
+
+#[test]
+fn every_section_is_drawn_in_every_theme() {
+    let mut app = app("cat");
+    send(&mut app, SettingsMessage::Open);
+    for theme in Theme::ALL {
+        app.theme = theme;
+        for section in Section::shown() {
+            send(&mut app, SettingsMessage::Show(section));
+            let _ = ui(&app);
+        }
+    }
 }

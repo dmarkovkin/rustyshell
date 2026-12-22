@@ -3,15 +3,14 @@
 //! It knows no grammar, which is enough for reading code at a glance and needs no
 //! syntax database in memory.
 
-use alacritty_terminal::vte::ansi::Rgb;
 
-use super::{Line, PLAIN, colored};
-use crate::terminal::frame::Style;
+use super::{Ink, Line, PLAIN, colored};
+use crate::look::Shade;
 
-const COMMENT: Style = colored(Rgb { r: 0x7f, g: 0x84, b: 0x8e });
-const STRING: Style = colored(Rgb { r: 0x98, g: 0xc3, b: 0x79 });
-const NUMBER: Style = colored(Rgb { r: 0xd1, g: 0x9a, b: 0x66 });
-const KEYWORD: Style = colored(Rgb { r: 0xc6, g: 0x78, b: 0xdd });
+const COMMENT: Ink = colored(Shade::new(0x7f848e, 0x8b92a0, 0x656d79));
+const STRING: Ink = colored(Shade::new(0x98c379, 0x98c379, 0x2b722e));
+const NUMBER: Ink = colored(Shade::new(0xd19a66, 0xd19a66, 0x9a5200));
+const KEYWORD: Ink = colored(Shade::new(0xc678dd, 0xc678dd, 0x8338a3));
 
 struct Syntax {
     line_comments: &'static [&'static str],
@@ -228,7 +227,7 @@ pub fn highlight(text: &str, extension: &str) -> Vec<Line> {
 mod tests {
     use super::*;
 
-    fn style_of(line: &Line, text: &str) -> Style {
+    fn style_of(line: &Line, text: &str) -> Ink {
         line.pieces.iter().find(|piece| piece.text.contains(text)).expect("piece").style
     }
 

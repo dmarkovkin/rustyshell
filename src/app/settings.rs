@@ -1,5 +1,5 @@
-//! The settings window: the shell for new tabs, the terminal font, and the folders that every
-//! sandbox may read.
+//! The settings window: how things look, the shell for new terminals, what every sandbox may
+//! read, the programs that open folders, and Claude Code.
 
 use std::path::PathBuf;
 
@@ -7,15 +7,59 @@ use iced::Task;
 use iced::advanced::graphics::text::font_system;
 
 use super::update::{MAX_FONT_SIZE, MIN_FONT_SIZE};
+use super::icons::Icon;
+use super::settings_view::DEFAULT_FONT;
 use super::{App, Message, terminal_font};
 use crate::folder_dialog::pick_folder;
-use crate::sandbox::check_read_only_path;
+use crate::look::{Theme, desktop_is_light};
+use crate::sandbox::{Isolation, check_read_only_path};
 use crate::shells::{self, ShellCommand, ShellOption};
 use crate::terminal::palette::ColorScheme;
 
+/// A page of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Appearance,
+    Shell,
+    Sandboxes,
+    Editors,
+    ClaudeCode,
+}
+
+impl Section {
+    /// The sections there are. Sandboxes have one only where they can run.
+    pub fn shown() -> impl Iterator<Item = Self> {
+        let sandboxes = Isolation::available().len() > 1;
+        [Self::Appearance, Self::Shell, Self::Sandboxes, Self::Editors, Self::ClaudeCode].into_iter().filter(move |section| sandboxes || *section != Self::Sandboxes)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::Shell => "Shell",
+            Self::Sandboxes => "Sandboxes",
+            Self::Editors => "Editors",
+            Self::ClaudeCode => "Claude Code",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Appearance => Icon::Contrast,
+            Self::Shell => Icon::Prompt,
+            Self::Sandboxes => Icon::Shield,
+            Self::Editors => Icon::Code,
+            Self::ClaudeCode => Icon::Spark,
+        }
+    }
+}
+
 pub struct SettingsDialog {
+    pub section: Section,
     pub shells: Vec<ShellOption>,
     pub custom: String,
+    /// The fonts to choose from: the system's own first.
     pub fonts: Vec<String>,
     pub path: String,
     /// A program to open folders in, as `name = command`.
@@ -26,6 +70,8 @@ pub struct SettingsDialog {
 #[derive(Debug, Clone)]
 pub enum SettingsMessage {
     Open,
+    Show(Section),
+    Theme(Theme),
     /// `None` is the system's default shell.
     Shell(Option<ShellCommand>),
     Custom(String),
@@ -62,6 +108,10 @@ fn monospace_families() -> Vec<String> {
     names.sort_by_key(|name| name.to_lowercase());
     names.dedup();
     names
+}
+
+fn font_choices() -> Vec<String> {
+    std::iter::once(DEFAULT_FONT.to_owned()).chain(monospace_families()).collect()
 }
 
 fn home() -> Option<PathBuf> {
@@ -125,13 +175,19 @@ impl App {
         if let SettingsMessage::Open = message {
             self.close_forms();
             let custom = self.shell.as_ref().map(ShellCommand::to_line).unwrap_or_default();
-            self.settings = Some(SettingsDialog { shells: shells::available(), custom, fonts: monospace_families(), path: String::new(), program: String::new(), error: None });
+            self.settings = Some(SettingsDialog { section: Section::default(), shells: shells::available(), custom, fonts: font_choices(), path: String::new(), program: String::new(), error: None });
             return Task::none();
         }
         let Some(dialog) = &mut self.settings else { return Task::none() };
         dialog.error = None;
         match message {
             SettingsMessage::Open => {}
+            SettingsMessage::Show(section) => dialog.section = section,
+            SettingsMessage::Theme(theme) => {
+                self.theme = theme;
+                self.desktop_light = theme == Theme::System && desktop_is_light();
+                self.save();
+            }
             SettingsMessage::Shell(shell) => {
                 dialog.custom = shell.as_ref().map(ShellCommand::to_line).unwrap_or_default();
                 self.shell = shell;

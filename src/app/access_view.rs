@@ -36,7 +36,7 @@ fn docker_section<'a>(workspace: &'a Workspace, dialog: &'a AccessDialog) -> Ele
              The sandbox sees and controls only the containers, volumes and networks it made; images are shared \
              with your Docker. Containers have network, and files they write in the project can belong to root.",
         ),
-        row![choice("off", !on, AccessMessage::Docker(false)), choice("on", on, AccessMessage::Docker(true))].spacing(4),
+        style::segments(row![choice("off", !on, AccessMessage::Docker(false)), choice("on", on, AccessMessage::Docker(true))].spacing(2)),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {
@@ -104,7 +104,7 @@ fn local_network_section(workspace: &Workspace) -> Option<Element<'_, Message>> 
              they can connect to servers it runs, as far as Windows Firewall lets them. Localhost is set \
              apart, below. Blocked addresses stay closed either way.",
         ),
-        row![choice("off", !on, AccessMessage::LocalNetwork(false)), choice("on", on, AccessMessage::LocalNetwork(true))].spacing(4),
+        style::segments(row![choice("off", !on, AccessMessage::LocalNetwork(false)), choice("on", on, AccessMessage::LocalNetwork(true))].spacing(2)),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {
@@ -127,7 +127,7 @@ fn localhost_section(workspace: &Workspace) -> Option<Element<'_, Message>> {
              model server or a database you run here. On, it reaches them, and they can connect to servers it \
              runs. The local network does not open this, and blocked addresses do not close it.",
         ),
-        row![choice("off", !on, AccessMessage::Localhost(false)), choice("on", on, AccessMessage::Localhost(true))].spacing(4),
+        style::segments(row![choice("off", !on, AccessMessage::Localhost(false)), choice("on", on, AccessMessage::Localhost(true))].spacing(2)),
     ]
     .spacing(8);
     if on && workspace.record.isolation == Isolation::Offline {

@@ -85,6 +85,14 @@ impl App {
         }
     }
 
+    /// Tells why a terminal did not start: in its place, or in the top bar when others show there.
+    fn launch_failed(&mut self, index: usize, reason: String) {
+        if self.workspaces[index].tabs.is_some() {
+            self.notice = Some(reason.clone());
+        }
+        self.workspaces[index].error = Some(reason);
+    }
+
     /// Starts a terminal in the active workspace's folder.
     pub(super) fn open_terminal(&mut self, launch: Launch) {
         let Some(index) = self.active else { return };
@@ -92,10 +100,7 @@ impl App {
         let record = &self.workspaces[index].record;
         // ssh would pass over such a key quietly, before asking for its passphrase.
         if let Some(problem) = record.ssh.as_ref().and_then(|bookmark| bookmark.key.as_deref()).and_then(crate::ssh::key_problem) {
-            if self.workspaces[index].tabs.is_some() {
-                self.notice = Some(problem.clone());
-            }
-            self.workspaces[index].error = Some(problem);
+            self.launch_failed(index, problem);
             return;
         }
         let directory: PathBuf = record.directory.clone();
@@ -116,7 +121,7 @@ impl App {
             Ok(launch) => launch,
             Err(error) => {
                 self.hub.remove(id);
-                self.workspaces[index].error = Some(error);
+                self.launch_failed(index, error);
                 self.stop_unused_docker(index);
                 return;
             }
@@ -141,7 +146,7 @@ impl App {
             }
             Err(error) => {
                 self.hub.remove(id);
-                self.workspaces[index].error = Some(format!("Cannot open a terminal: {error}"));
+                self.launch_failed(index, format!("Cannot open a terminal: {error}"));
                 self.stop_unused_docker(index);
             }
         }

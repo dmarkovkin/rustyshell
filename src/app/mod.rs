@@ -2,6 +2,7 @@
 
 mod access;
 mod access_view;
+mod actions;
 mod commands;
 mod commands_view;
 mod env_dialog;
@@ -21,11 +22,13 @@ mod messages;
 mod printed_paths;
 mod rename;
 mod resize;
+mod reveal;
 mod modal;
 mod pane_frame;
 mod popover;
 mod settings;
 mod settings_view;
+mod shell_menu;
 mod sidebar;
 mod sidebar_forms;
 mod slots;
@@ -43,6 +46,7 @@ use std::path::PathBuf;
 use iced::futures::channel::mpsc::unbounded;
 use iced::{Font, Task, window};
 
+use crate::look::{self, Theme};
 use crate::git::GitStatus;
 use crate::library::SavedCommand;
 use crate::link::{Approval, Hub, LinkEvent};
@@ -200,6 +204,8 @@ pub struct App {
     env_input: EnvInput,
     confirming_removal: Option<u64>,
     level_menu: Option<level_menu::LevelMenu>,
+    /// The shells the top bar offers for a new terminal, while its menu is open.
+    shell_menu: Option<Vec<shell_menu::ShellItem>>,
     files_open: bool,
     next_workspace: u64,
     sandbox_read_only: Vec<PathBuf>,
@@ -215,6 +221,9 @@ pub struct App {
     commands: Vec<SavedCommand>,
     palette: Option<Palette>,
     shell: Option<ShellCommand>,
+    theme: Theme,
+    /// Whether the desktop prefers a light look, which is asked only while the window follows it.
+    desktop_light: bool,
     colors: ColorScheme,
     settings: Option<settings::SettingsDialog>,
     renaming: Option<rename::Renaming>,
@@ -262,6 +271,7 @@ impl App {
             git_email,
             commands,
             shell,
+            theme,
             colors,
             sidebar_width,
             files_width,
@@ -323,6 +333,7 @@ impl App {
             env_input: EnvInput::default(),
             confirming_removal: None,
             level_menu: None,
+            shell_menu: None,
             files_open: false,
             next_workspace: next_workspace.max(highest_id + 1),
             sandbox_read_only,
@@ -335,6 +346,8 @@ impl App {
             commands,
             palette: None,
             shell,
+            theme,
+            desktop_light: theme == Theme::System && look::desktop_is_light(),
             colors,
             settings: None,
             renaming: None,
@@ -413,6 +426,7 @@ impl App {
             git_email: self.git_email.clone(),
             commands: self.commands.clone(),
             shell: self.shell.clone(),
+            theme: self.theme,
             colors: self.colors,
             sidebar_width: Some(self.sidebar_width),
             files_width: Some(self.files_width),
@@ -435,8 +449,14 @@ impl App {
         }
     }
 
+    /// Tells the drawing code which look to draw, before each thing iced asks to draw the window.
+    fn apply_look(&self) {
+        look::set(self.theme.look(self.desktop_light));
+    }
+
     /// The interface uses the system's proportional font; terminals and file contents are monospace.
     pub fn theme(&self) -> iced::Theme {
+        self.apply_look();
         style::theme()
     }
 
@@ -445,7 +465,8 @@ impl App {
     /// The window's own color, behind the sidebar and around the card. The renderer clears a changed
     /// area with it at no cost, where a background drawn as a shape would be filled in full.
     pub fn style(&self, _theme: &iced::Theme) -> iced::theme::Style {
-        iced::theme::Style { background_color: style::WINDOW, text_color: style::TEXT }
+        self.apply_look();
+        iced::theme::Style { background_color: style::WINDOW.into(), text_color: style::TEXT.into() }
     }
 
     pub fn title(&self) -> String {

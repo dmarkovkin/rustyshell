@@ -34,7 +34,7 @@ fn pixels(frame: &Frame) -> Vec<u8> {
 }
 
 fn differs_from_background(pixels: &[u8]) -> bool {
-    pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[..3] != [BACKGROUND.r, BACKGROUND.g, BACKGROUND.b])
+    pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[..3] != [BACKGROUND.rgb().r, BACKGROUND.rgb().g, BACKGROUND.rgb().b])
 }
 
 fn id(handle: &Handle) -> iced::advanced::image::Id {
@@ -56,7 +56,7 @@ fn fills_stay_inside_the_canvas() {
     let mut canvas = Canvas::new(4, 2);
     canvas.fill(2, 1, 100, 100, WHITE);
     assert_eq!(canvas.pixels[(4 + 3) * 4], 255);
-    assert_eq!(canvas.pixels[0], BACKGROUND.r);
+    assert_eq!(canvas.pixels[0], BACKGROUND.rgb().r);
 }
 
 #[test]

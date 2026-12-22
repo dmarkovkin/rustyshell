@@ -12,7 +12,8 @@ rustyshell is a terminal for Linux and Windows that keeps your projects side by 
 - A file tree with previews of code, Markdown and images
 - Git history, commit, pull, push and branches
 - SSH bookmarks
-- A library of saved commands
+- One search for saved commands, open terminals and actions
+- Dark and light themes
 - Links that let terminals, and the agents in them, talk to each other
 - Claude Code usage limits at a glance
 
@@ -37,7 +38,7 @@ To open a specific program instead of your shell, use `rustyshell -e vim`.
 
 1. Click `+` next to **Workspaces** and choose a project folder.
 2. Choose an isolation level. `sandbox` is selected by default where sandboxes are available.
-3. Open more terminals with Ctrl+Shift+T or the `+` on the workspace's line, and show the project's files with Ctrl+Shift+E.
+3. Open more terminals with Ctrl+Shift+T or the `+` in the top bar. The arrow beside it opens one with another shell. Then show the project's files with Ctrl+Shift+E.
 
 Your workspaces and settings are saved between launches. Terminals keep running while you work in another workspace, and end when you quit.
 
@@ -50,7 +51,7 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 | Ctrl+Shift+PageDown / PageUp | Next / previous workspace |
 | Ctrl+Shift+E | Show or hide the file panel |
 | Ctrl+Shift+F | Search in the open file |
-| Ctrl+Shift+P | Open the command library |
+| Ctrl+Shift+P | Search commands, terminals and actions |
 | Ctrl+Shift+C, Ctrl+Insert | Copy |
 | Ctrl+V, Ctrl+Shift+V, Shift+Insert | Paste |
 | Shift+Enter, Ctrl+Enter | Start a new line without running the command |
@@ -67,7 +68,7 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 
 ## Workspaces and terminals
 
-The sidebar lists every open terminal under its workspace. Click one to switch to it. Point at a line to see its buttons: `+` opens another terminal in the workspace, the shield sets the isolation level, the chain links a terminal with others. The arrow before a workspace's name folds its terminals.
+The sidebar lists every open terminal under its workspace. Click one to switch to it. Point at a line to see its buttons: the shield sets the isolation level, `+` opens another terminal in the workspace, the chain links a terminal with others. The arrow before a workspace's name folds its terminals.
 
 Double-click a workspace, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks. You can leave empty slots between them to form groups; the `−` on an empty slot removes it.
 
@@ -101,9 +102,11 @@ Sandboxes are separated from your own SSH keys. To use git over SSH in a sandbox
 
 Click `+` next to **SSH** to save a server as `host`, `user@host` or `user@host:port`. You can pick a key from `~/.ssh` or from another folder. Click the bookmark to connect in a new terminal. Connections use your system's `ssh`, and you type passwords directly into it.
 
-## Command library
+## Search and saved commands
 
-Press Ctrl+Shift+P to open your saved commands. Type an alias or part of a command and press Enter to paste it into the terminal, where you can edit it before running. The `run` button pastes and runs it right away.
+Press Ctrl+Shift+P, or click the magnifier in the top bar, and start typing. The list shows your saved commands, your other terminals and what you can do, such as opening a terminal or showing the changes. Choose with the arrow keys and press Enter.
+
+Enter pastes a saved command into the terminal, where you can edit it before running. Ctrl+Enter pastes and runs it right away. To save a command, click **New command** and give it a short alias to find it by. The pencil on a command's line changes it.
 
 ## Environment variables
 
@@ -140,7 +143,7 @@ Choose `access…` in the same menu to set what a workspace can reach:
 - **Local network** and **Localhost** (Windows): access to other machines on your network and to servers on your computer. Both are off by default.
 - **Blocked addresses** (Windows): addresses and ports the sandbox can't connect to, such as `10.0.0.0/8` or `tcp:25`.
 
-To let every sandbox use tools from your home folder, add their folders under **Read-only in sandboxes** in Settings. Keep folders with passwords or tokens out of this list.
+To let every sandbox use tools from your home folder, add their folders under **Sandboxes** in Settings. Keep folders with passwords or tokens out of this list.
 
 ### What to keep in mind
 
@@ -168,15 +171,17 @@ A link between a sandbox and a terminal outside it gives programs in the sandbox
 
 ## Claude Code
 
-Turn on **Claude Code usage** in Settings to see how much of your five-hour and weekly subscription limits is used at the bottom of the sidebar. Point at it for the time until they reset and how full the context of the current session is. Terminals are also pointed out when Claude Code needs your answer.
+Turn on the usage limits under **Claude Code** in Settings to see how much of your five-hour and weekly subscription limits is used at the bottom of the sidebar. Point at it for the time until they reset and how full the context of the current session is. Terminals are also pointed out when Claude Code needs your answer.
 
 To do this, rustyshell adds a status line command and hooks to Claude Code's settings, including those in the sandboxes. Your own hooks stay in place. If you already have a custom status line, it is kept and usage is not shown. Turning the option off removes what was added.
 
 ## Settings
 
-Click the gear at the bottom of the sidebar to choose the shell, font, text size, terminal colors, window frame and code editors. The top of the window shows the version of rustyshell you are running.
+Click the gear at the bottom of the sidebar to open the settings: the appearance, the shell, sandboxes, code editors and Claude Code. The version of rustyshell you are running is shown there too.
 
-On Windows, the cup icon next to it keeps the computer awake and the screen unlocked during long tasks.
+Under **Appearance** you choose the theme: Graphite, One Dark, Light, or the one your desktop uses. Terminals change with it. Programs that are already running may keep the colors they picked for the previous theme until you restart them, and some, such as Claude Code, have a theme setting of their own.
+
+On Windows, the cup icon next to the gear keeps the computer awake and the screen unlocked during long tasks.
 
 Settings are stored in `~/.config/rustyshell` on Linux and `%APPDATA%\rustyshell` on Windows. To keep them elsewhere, set `RUSTYSHELL_DATA` to an existing folder. `RUSTYSHELL_SANDBOXES` does the same for the sandboxes' home folders.
 

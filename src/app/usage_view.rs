@@ -2,11 +2,12 @@
 //! until one runs low, and the switch that keeps the computer awake.
 
 use iced::widget::{button, column, container, row, text, tooltip};
-use iced::{Alignment, Color, Element, Length};
+use iced::{Alignment, Element, Length};
 
 use super::Message;
 use super::icons::{Icon, SMALL, icon, tip, tool_id};
 use super::style::{self, FAINT, SMALL_TEXT_SIZE, TEXT};
+use crate::look::Shade;
 use crate::awake::KeepAwake;
 use crate::usage::{Limit, Report, time_left};
 
@@ -17,7 +18,7 @@ const NEARLY_OUT: f64 = 90.0;
 /// Finds the line of usage, whose words change.
 pub const USAGE: &str = "Claude Code usage";
 
-fn color(used: f64) -> Color {
+fn color(used: f64) -> Shade {
     match used {
         used if used >= NEARLY_OUT => style::ERROR,
         used if used >= NEAR => style::YELLOW,
@@ -31,7 +32,7 @@ fn left(limit: Limit, now: i64) -> Option<String> {
 
 /// What the line shows, each part with its color: the limits, or, where there are none, how
 /// full the shown terminal's context is.
-fn parts(usage: &Report, context: Option<f64>, now: i64) -> Vec<(String, Color)> {
+fn parts(usage: &Report, context: Option<f64>, now: i64) -> Vec<(String, Shade)> {
     let limits = [("5h", usage.five_hour), ("week", usage.seven_day)];
     let mut parts: Vec<_> = limits
         .into_iter()

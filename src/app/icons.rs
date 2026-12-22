@@ -31,12 +31,18 @@ pub enum Icon {
     Plus,
     /// Shows or hides the side panel.
     Panel,
-    /// The command library.
-    List,
     /// Environment variables.
     Sliders,
     /// Removes an entry of a list.
     Minus,
+    /// Changes an entry.
+    Pencil,
+    /// A shell or a command for it.
+    Prompt,
+    /// How the window looks.
+    Contrast,
+    /// Claude Code.
+    Spark,
     /// Asks whether to go on with what was pressed.
     Question,
     Previous,
@@ -133,17 +139,38 @@ fn shape(icon: Icon) -> Path {
             builder.rectangle(Point::new(2.0, 3.0), iced::Size::new(12.0, 10.0));
             line(builder, (9.5, 3.0), (9.5, 13.0));
         }
-        Icon::List => {
-            for y in [4.0, 8.0, 12.0] {
-                line(builder, (2.5, y), (3.5, y));
-                line(builder, (6.0, y), (13.5, y));
-            }
-        }
         Icon::Sliders => {
             line(builder, (2.5, 5.0), (13.5, 5.0));
             line(builder, (2.5, 11.0), (13.5, 11.0));
             builder.circle(Point::new(10.0, 5.0), 1.8);
             builder.circle(Point::new(6.0, 11.0), 1.8);
+        }
+        Icon::Pencil => {
+            builder.move_to(Point::new(3.0, 13.0));
+            builder.line_to(Point::new(3.6, 10.2));
+            builder.line_to(Point::new(10.9, 2.9));
+            builder.line_to(Point::new(13.1, 5.1));
+            builder.line_to(Point::new(5.8, 12.4));
+            builder.close();
+            line(builder, (9.2, 4.6), (11.4, 6.8));
+        }
+        Icon::Prompt => {
+            line(builder, (3.0, 4.5), (6.5, 8.0));
+            line(builder, (6.5, 8.0), (3.0, 11.5));
+            line(builder, (8.5, 12.0), (13.0, 12.0));
+        }
+        Icon::Contrast => {
+            builder.circle(Point::new(8.0, 8.0), 5.6);
+            line(builder, (8.0, 2.4), (8.0, 13.6));
+            for (y, x) in [(4.6, 12.4), (7.0, 13.5), (9.4, 13.4), (11.8, 12.0)] {
+                line(builder, (8.0, y), (x, y));
+            }
+        }
+        Icon::Spark => {
+            for step in 0..4 {
+                let (sin, cos) = (step as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                line(builder, (8.0 - 5.6 * cos, 8.0 - 5.6 * sin), (8.0 + 5.6 * cos, 8.0 + 5.6 * sin));
+            }
         }
         Icon::Minus => line(builder, (4.0, 8.0), (12.0, 8.0)),
         Icon::Question => {
@@ -275,8 +302,8 @@ pub fn picture(icon: Icon, size: Size, color: Color, renderer: &Renderer) -> Geo
 }
 
 /// An icon at the given size and color.
-pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Element<'a, Message> {
-    draw(Drawing { icon, color }).width(size).height(size).into()
+pub fn icon<'a>(icon: Icon, size: f32, color: impl Into<Color>) -> Element<'a, Message> {
+    draw(Drawing { icon, color: color.into() }).width(size).height(size).into()
 }
 
 /// A square button with an icon. Without a message it is shown dimmed.
@@ -286,12 +313,12 @@ pub fn icon_button<'a>(kind: Icon, message: Option<Message>) -> Element<'a, Mess
 }
 
 /// A small button in a row, such as the one that closes a tab.
-pub fn row_button<'a>(kind: Icon, color: Color, message: Message) -> Element<'a, Message> {
+pub fn row_button<'a>(kind: Icon, color: impl Into<Color>, message: Message) -> Element<'a, Message> {
     button(icon(kind, SMALL, color)).padding(5).style(style::plain).on_press(message).into()
 }
 
 /// A small button in a row that names itself on hover, as those of a toolbar do.
-pub fn row_tool<'a>(kind: Icon, hint: &'a str, color: Color, message: Message) -> Element<'a, Message> {
+pub fn row_tool<'a>(kind: Icon, hint: &'a str, color: impl Into<Color>, message: Message) -> Element<'a, Message> {
     let control = row_button(kind, color, message);
     container(tooltip(control, tip(text(hint)), tooltip::Position::Bottom).gap(4)).id(tool_id(hint)).into()
 }

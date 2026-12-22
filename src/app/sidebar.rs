@@ -6,9 +6,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use iced::widget::{Space, button, column, container, hover, mouse_area, row, text};
-use iced::advanced::widget::{Id, Operation, operation};
-use iced::widget::operation::AbsoluteOffset;
-use iced::{Alignment, Color, Element, Length, Rectangle, Task, Vector, mouse};
+use iced::advanced::widget::Id;
+use iced::{Alignment, Color, Element, Length, Task, mouse};
 
 use super::icons::{Icon, SMALL, icon, row_button, row_tool, tool};
 use super::level_menu::{Place, Popup};
@@ -18,11 +17,13 @@ use super::marks::{self, mark};
 use super::popover::popover;
 use super::sidebar_forms::{add_form, ssh_form};
 use super::style::{self, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, Status, TEXT, TEXT_SIZE, isolation_color};
+use super::reveal::reveal;
 use super::rename::{RenameTarget, Renaming, rename_field, renamable};
 use super::slots::{SlotDrag, SlotMessage, send};
 use super::top_bar::{SEMIBOLD, distance};
 use super::usage_view::{keep_awake, usage_line};
 use super::{AddForm, Message, SshForm, Tab, Workspace};
+use crate::look::Shade;
 use crate::graph::age;
 use crate::sandbox::Isolation;
 use crate::terminal::TerminalId;
@@ -36,7 +37,13 @@ const TAB_HEIGHT: f32 = 30.0;
 const MARGIN: f32 = 8.0;
 /// Where a workspace's name begins, past the arrow, and the marks of its terminals.
 const ARROW_WIDTH: f32 = 22.0;
+/// The space between a mark and the name it belongs to.
+const MARK_GAP: f32 = 9.0;
 const LINE_GAP: f32 = 2.0;
+/// The columns at the end of a line. What shows there at rest and what the cursor brings each
+/// have one of their own, so nothing moves or changes under the cursor.
+const COLUMN: f32 = 24.0;
+const LINE_END: f32 = 2.0;
 /// The space below a workspace's terminals and between the sections.
 const GROUP_GAP: f32 = 8.0;
 /// So many waiting terminals are pointed out on top; the rest show in the tree.
@@ -70,7 +77,7 @@ fn elapsed(since: Duration) -> String {
     }
 }
 
-fn line_text<'a>(words: impl text::IntoFragment<'a>, size: f32, color: Color) -> iced::widget::Text<'a> {
+fn line_text<'a>(words: impl text::IntoFragment<'a>, size: f32, color: Shade) -> iced::widget::Text<'a> {
     text(words).size(size).color(color).wrapping(text::Wrapping::None)
 }
 
@@ -83,13 +90,16 @@ enum Grip {
     Dragged,
 }
 
-/// Buttons laid over the end of a line while the cursor is on it, in the line's own color.
-fn actions<'a>(buttons: Vec<Element<'a, Message>>, height: f32, selected: bool) -> Element<'a, Message> {
+/// The end of a line: one column for each item, empty or not.
+fn columns<'a, const COUNT: usize>(items: [Option<Element<'a, Message>>; COUNT], height: f32) -> container::Container<'a, Message> {
+    let cell = |item: Option<Element<'a, Message>>| container(item.unwrap_or_else(|| Space::new().into())).center_x(COLUMN).into();
+    container(row(items.map(cell)).align_y(Alignment::Center)).center_y(height).padding(iced::Padding { right: LINE_END, ..iced::Padding::ZERO })
+}
+
+/// Buttons laid over the same columns of a line while the cursor is on it, in its own color.
+fn actions<'a, const COUNT: usize>(buttons: [Option<Element<'a, Message>>; COUNT], height: f32, selected: bool) -> Element<'a, Message> {
     let background = if selected { style::SELECTED } else { style::HOVER };
-    let buttons = container(row(buttons).align_y(Alignment::Center))
-        .center_y(height)
-        .padding([0, 4])
-        .style(move |theme| style::card(background, background)(theme));
+    let buttons = columns(buttons, height).style(move |theme| style::card(background, background)(theme));
     row![Space::new().width(Length::Fill), buttons].into()
 }
 
@@ -142,29 +152,27 @@ fn workspace_row<'a>(workspace: &'a Workspace, look: Look, state: &SidebarState<
             if look.grip == Grip::None { renamable(title, Message::SelectWorkspace(id), RenameTarget::Workspace(id)) } else { title }
         }
     };
-    let mut label = row![arrow, container(title).width(Length::Fill)].align_y(Alignment::Center).height(ROW_HEIGHT);
-    let mut marks = row![].spacing(6).align_y(Alignment::Center);
-    if look.confirming {
-        marks = marks.push(icon(Icon::Question, SMALL, ERROR));
-    }
-    if record.ssh.is_none() && record.isolation != Isolation::Full {
-        marks = marks.push(icon(Icon::Shield, SMALL, isolation_color(record.isolation)));
-    }
+    let mut label = row![arrow].align_y(Alignment::Center).height(ROW_HEIGHT);
+    let mut groups: Vec<u8> = Vec::new();
     if !look.open {
         // The colors of the groups its hidden terminals are linked in.
-        let mut groups: Vec<u8> = workspace.tabs.iter().flat_map(|tabs| tabs.iter()).filter_map(|tab| state.linked.get(&tab.id).copied()).collect();
+        groups = workspace.tabs.iter().flat_map(|tabs| tabs.iter()).filter_map(|tab| state.linked.get(&tab.id).copied()).collect();
         groups.sort_unstable();
         groups.dedup();
-        marks = marks.extend(groups.into_iter().map(|group| style::dot(link_color(group)))).push(mark(workspace.status(), marks::SIZE));
+        // In line with the marks of the terminals listed elsewhere, and clear of the buttons.
+        label = label.push(mark(workspace.status(), marks::SIZE)).push(Space::new().width(MARK_GAP));
     }
-    label = label.push(container(marks).padding(iced::Padding { left: 6.0, right: 8.0, ..iced::Padding::ZERO }));
+    let shield = (record.ssh.is_none() && record.isolation != Isolation::Full).then(|| icon(Icon::Shield, SMALL, isolation_color(record.isolation)));
+    let question = look.confirming.then(|| icon(Icon::Question, SMALL, ERROR));
+    let links = row(groups.into_iter().map(|group| style::dot(link_color(group)))).spacing(4);
+    label = label.push(container(title).width(Length::Fill)).push(container(links).padding([0, 4])).push(columns([shield, None, question], ROW_HEIGHT));
 
     if look.grip != Grip::None {
         // A handle looks like the line it stands for, so Shift held for a capital letter
         // changes nothing on screen; only the cursor over it tells.
         let (background, border) = match look.grip {
-            Grip::Dragged => (style::ACCENT_SOFT, style::ACCENT),
-            _ if selected => (style::SELECTED, style::SELECTED),
+            Grip::Dragged => (style::ACCENT_SOFT.color(), style::ACCENT.color()),
+            _ if selected => (style::SELECTED.color(), style::SELECTED.color()),
             _ => (Color::TRANSPARENT, Color::TRANSPARENT),
         };
         let handle = container(label).width(Length::Fill).style(move |theme| style::card(background, border)(theme));
@@ -174,12 +182,13 @@ fn workspace_row<'a>(workspace: &'a Workspace, look: Look, state: &SidebarState<
     if renaming.is_some() {
         return base.into();
     }
-    let mut buttons = vec![row_tool(Icon::Plus, NEW_TAB, MUTED, Message::NewTabIn(id))];
-    if record.ssh.is_none() {
-        buttons.push(row_tool(Icon::Shield, LEVEL, isolation_color(record.isolation), Message::ToggleLevelMenu(id, Place::Sidebar)));
-    }
+    let level = record.ssh.is_none().then(|| row_tool(Icon::Shield, LEVEL, isolation_color(record.isolation), Message::ToggleLevelMenu(id, Place::Sidebar)));
     let (kind, color) = if look.confirming { (Icon::Question, ERROR) } else { (Icon::Minus, MUTED) };
-    buttons.push(row_tool(kind, REMOVE, color, Message::RemoveWorkspace(id)));
+    let buttons = [
+        level,
+        Some(row_tool(Icon::Plus, NEW_TAB, MUTED, Message::NewTabIn(id))),
+        Some(row_tool(kind, REMOVE, color, Message::RemoveWorkspace(id))),
+    ];
     let mut top = row![].align_y(Alignment::Center);
     if workspace.tabs.is_some() {
         // Over the arrow, which by itself only shows whether the terminals are listed.
@@ -218,19 +227,20 @@ fn tab_row<'a>(tab: &'a Tab, alike: bool, state: &SidebarState<'a>) -> Element<'
         }
     };
     let group = state.linked.get(&id).map(|group| link_color(*group));
-    let mut label = row![mark(tab.status(), marks::SIZE), container(title).width(Length::Fill)].spacing(9).align_y(Alignment::Center).height(TAB_HEIGHT);
-    label = label.push(note(tab)).push(group.map(|color| icon(Icon::Link, SMALL, color)));
+    let mut label = row![mark(tab.status(), marks::SIZE), container(title).width(Length::Fill)].spacing(MARK_GAP).align_y(Alignment::Center).height(TAB_HEIGHT);
+    let linked = group.map(|color| icon(Icon::Link, SMALL, color));
+    label = label.push(row![].push(note(tab)).push(columns([linked, None], TAB_HEIGHT)).spacing(4).align_y(Alignment::Center));
     let base = button(label)
-        .padding(iced::Padding { left: ARROW_WIDTH, right: 8.0, ..iced::Padding::ZERO })
+        .padding(iced::Padding { left: ARROW_WIDTH, ..iced::Padding::ZERO })
         .width(Length::Fill)
         .style(style::item(selected))
         .on_press(Message::FocusTab(id));
     if renaming.is_some() {
         return base.into();
     }
-    let buttons = vec![
-        row_tool(Icon::Link, LINK_TAB, group.unwrap_or(MUTED), Message::Link(LinkMessage::Open(id))),
-        row_tool(Icon::Close, CLOSE_TAB, MUTED, Message::CloseTab(id)),
+    let buttons = [
+        Some(row_tool(Icon::Link, LINK_TAB, group.unwrap_or(MUTED), Message::Link(LinkMessage::Open(id)))),
+        Some(row_tool(Icon::Close, CLOSE_TAB, MUTED, Message::CloseTab(id))),
     ];
     hover(base, actions(buttons, TAB_HEIGHT, selected))
 }
@@ -284,8 +294,7 @@ fn gap<'a>(remote: bool, slot: u32, dragging: bool) -> Element<'a, Message> {
         return base.into();
     }
     let close = row_button(Icon::Minus, FAINT, send(SlotMessage::CloseGap { remote, slot }));
-    let top = container(row![Space::new().width(Length::Fill), close].align_y(Alignment::Center)).height(ROW_HEIGHT).center_y(ROW_HEIGHT);
-    hover(base, top)
+    hover(base, row![Space::new().width(Length::Fill), columns([Some(close)], ROW_HEIGHT)])
 }
 
 fn section<'a>(workspaces: &'a [Workspace], state: &SidebarState<'a>, remote: bool) -> Element<'a, Message> {
@@ -387,49 +396,9 @@ pub fn sidebar<'a>(workspaces: &'a [Workspace], state: &SidebarState<'a>, width:
         .into()
 }
 
-/// Finds the form that adds a bookmark in the list, to scroll there.
-#[derive(Default)]
-struct Reveal {
-    /// Where the list shows, and how far it is scrolled.
-    list: Option<(Rectangle, f32)>,
-    form: Option<Rectangle>,
-}
-
-/// How far to scroll so that all of the form shows, or its start with the heading if it is too
-/// tall for the list.
-fn scroll_to_form(list: Rectangle, scrolled: f32, form: Rectangle) -> f32 {
-    let bottom = form.y + form.height - list.y - list.height;
-    let top = form.y - list.y - ROW_HEIGHT - LINE_GAP;
-    scrolled.max(bottom).min(top).max(0.0)
-}
-
-impl Operation<Message> for Reveal {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
-        operate(self);
-    }
-
-    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&Id::new(SSH_FORM)) {
-            self.form = Some(bounds);
-        }
-    }
-
-    fn scrollable(&mut self, id: Option<&Id>, bounds: Rectangle, _: Rectangle, translation: Vector, _: &mut dyn operation::Scrollable) {
-        if id == Some(&Id::new(LIST)) {
-            self.list = Some((bounds, translation.y));
-        }
-    }
-
-    fn finish(&self) -> operation::Outcome<Message> {
-        let (Some((list, scrolled)), Some(form)) = (self.list, self.form) else { return operation::Outcome::None };
-        let offset = AbsoluteOffset { x: None, y: Some(scroll_to_form(list, scrolled, form)) };
-        operation::Outcome::Chain(Box::new(operation::scrollable::scroll_to(Id::new(LIST), offset)))
-    }
-}
-
 /// Scrolls the list to the form that adds a bookmark, which opens below its heading.
 pub fn reveal_ssh_form() -> Task<Message> {
-    iced::advanced::widget::operate(Reveal::default())
+    reveal(Id::new(LIST), Id::new(SSH_FORM), ROW_HEIGHT + LINE_GAP)
 }
 
 #[cfg(test)]
@@ -440,15 +409,5 @@ mod tests {
     fn times_start_with_seconds() {
         assert_eq!(elapsed(Duration::from_secs(38)), "38s");
         assert_eq!(elapsed(Duration::from_secs(125)), "2m");
-    }
-
-    #[test]
-    fn the_list_scrolls_only_as_far_as_the_form_needs() {
-        let area = |y, height| Rectangle { x: 0.0, y, width: 200.0, height };
-        let list = area(100.0, 400.0);
-        assert_eq!(scroll_to_form(list, 0.0, area(200.0, 150.0)), 0.0, "in view already");
-        assert_eq!(scroll_to_form(list, 0.0, area(450.0, 150.0)), 100.0, "its end comes into view");
-        assert_eq!(scroll_to_form(list, 0.0, area(450.0, 900.0)), 316.0, "its start stays, with the heading");
-        assert_eq!(scroll_to_form(list, 500.0, area(450.0, 150.0)), 316.0, "back to a form above");
     }
 }

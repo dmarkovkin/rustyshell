@@ -2,10 +2,8 @@
 
 use std::sync::Arc;
 
-use alacritty_terminal::vte::ansi::Rgb;
-
-use crate::preview::{Line, ListRow, MUTED_COLOR, PLAIN, RowMark, colored};
-use crate::terminal::frame::Style;
+use crate::look::Shade;
+use crate::preview::{Ink, Line, ListRow, MUTED_COLOR, PLAIN, RowMark, colored};
 
 /// More files than anyone reads in a list; the rest are counted, not shown.
 pub const MAX_FILES: usize = 2000;
@@ -14,13 +12,13 @@ const MAX_DIFF_LINES: usize = 20_000;
 /// New files diffed along with the tracked ones when all changes are shown.
 pub const MAX_NEW_IN_ALL: usize = 20;
 
-const ADDED: Rgb = Rgb { r: 0x98, g: 0xc3, b: 0x79 };
-const REMOVED: Rgb = Rgb { r: 0xe0, g: 0x6c, b: 0x75 };
-const MODIFIED: Rgb = Rgb { r: 0xe5, g: 0xc0, b: 0x7b };
-const MOVED: Rgb = Rgb { r: 0x56, g: 0xb6, b: 0xc2 };
-const ADDED_BACKGROUND: Rgb = Rgb { r: 0x1f, g: 0x32, b: 0x27 };
-const REMOVED_BACKGROUND: Rgb = Rgb { r: 0x3a, g: 0x25, b: 0x28 };
-const HEADER: Style = Style { color: Rgb { r: 0xd7, g: 0xda, b: 0xe0 }, bold: true, italic: false, dim: false };
+const ADDED: Shade = Shade::new(0x98c379, 0x98c379, 0x2b722e);
+const REMOVED: Shade = Shade::new(0xe06c75, 0xe06c75, 0xb3303a);
+const MODIFIED: Shade = Shade::new(0xe5c07b, 0xe5c07b, 0x855800);
+const MOVED: Shade = Shade::new(0x56b6c2, 0x56b6c2, 0x0b6d7a);
+const ADDED_BACKGROUND: Shade = Shade::new(0x1f3227, 0x2b3d35, 0xdff3e0);
+const REMOVED_BACKGROUND: Shade = Shade::new(0x3a2528, 0x453036, 0xfbe2e3);
+const HEADER: Ink = Ink { color: Shade::new(0xd7dae0, 0xe6e9ef, 0x16191e), bold: true, italic: false, dim: false };
 
 /// One changed path, as the workspace's folder sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +36,7 @@ impl Change {
         self.code == ['?', '?']
     }
 
-    pub fn color(&self) -> Rgb {
+    pub fn color(&self) -> Shade {
         let letters = [self.code[0], self.code[1]];
         if letters.contains(&'D') {
             REMOVED

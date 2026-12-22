@@ -17,6 +17,7 @@ mod graph;
 mod keys;
 mod library;
 mod link;
+mod look;
 mod network_rules;
 #[cfg(target_os = "linux")]
 mod landlock;

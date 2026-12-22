@@ -28,12 +28,19 @@ impl SavedCommand {
     }
 }
 
-/// Adds a command, replacing the one with the same alias.
-pub fn upsert(library: &mut Vec<SavedCommand>, command: SavedCommand) {
-    match library.iter_mut().find(|item| item.alias.eq_ignore_ascii_case(&command.alias)) {
-        Some(existing) => *existing = command,
-        None => library.push(command),
-    }
+/// Puts a command into the library: in place of the one that was changed, called `former`, or of
+/// the one with the same alias. An alias stays with one command.
+pub fn store(library: &mut Vec<SavedCommand>, former: Option<&str>, command: SavedCommand) {
+    let same = |item: &SavedCommand| item.alias.eq_ignore_ascii_case(&command.alias);
+    let changed = former.and_then(|former| library.iter().position(|item| item.alias == former));
+    let Some(place) = changed.or_else(|| library.iter().position(same)) else { return library.push(command) };
+    let before = library[..place].iter().filter(|item| same(item)).count();
+    let mut index = 0;
+    library.retain(|item| {
+        index += 1;
+        index - 1 == place || !same(item)
+    });
+    library[place - before] = command;
 }
 
 /// The positions of the commands matching `query`, best first: the exact alias, then aliases
@@ -87,10 +94,19 @@ mod tests {
     #[test]
     fn the_same_alias_replaces_a_command() {
         let mut library = vec![command("gs", "git status")];
-        upsert(&mut library, command("GS", "git status -sb"));
-        upsert(&mut library, command("gl", "git log"));
+        store(&mut library, None, command("GS", "git status -sb"));
+        store(&mut library, None, command("gl", "git log"));
         assert_eq!(library.len(), 2);
         assert_eq!(library[0].command, "git status -sb");
+    }
+
+    #[test]
+    fn a_changed_command_keeps_its_place_and_an_alias_stays_with_one() {
+        let mut library = vec![command("a", "one"), command("b", "two"), command("c", "three")];
+        store(&mut library, Some("b"), command("bb", "two"));
+        assert_eq!(library, [command("a", "one"), command("bb", "two"), command("c", "three")]);
+        store(&mut library, Some("c"), command("A", "three"));
+        assert_eq!(library, [command("bb", "two"), command("A", "three")]);
     }
 
     #[test]

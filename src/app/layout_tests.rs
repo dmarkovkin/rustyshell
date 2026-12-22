@@ -60,6 +60,49 @@ fn the_shell_and_the_level_are_named() {
 }
 
 #[test]
+fn the_top_bar_opens_a_terminal_with_the_default_shell_or_another() {
+    use super::super::top_bar::{OPEN_TERMINAL, SHELLS};
+    let mut app = app("cat");
+    let count = |app: &App| app.active_tabs().expect("tabs").iter().count();
+    apply(&mut app, |ui| {
+        ui.click(tool_id(OPEN_TERMINAL)).expect("plus button");
+    });
+    assert_eq!(count(&app), 2);
+    apply(&mut app, |ui| {
+        ui.click(tool_id(SHELLS)).expect("the arrow beside it");
+    });
+    let items = app.shell_menu.clone().expect("menu");
+    // Only the menu may name shells, for the click to find its item.
+    for tab in app.active_tabs_mut().expect("tabs").iter_mut() {
+        (tab.shell, tab.title) = ("one".to_owned(), "two".to_owned());
+    }
+    let other = items.iter().find(|item| item.command.is_some()).expect("another shell");
+    apply(&mut app, |ui| {
+        ui.click(other.name.as_str()).expect("menu item");
+    });
+    assert_eq!((count(&app), app.shell_menu.is_none()), (3, true));
+    let program = std::path::PathBuf::from(&other.command.as_ref().expect("command").program);
+    assert_eq!(app.active_tabs().expect("tabs").active().shell, program.file_stem().expect("name").to_string_lossy());
+}
+
+#[test]
+fn the_menu_of_shells_closes_with_a_click_elsewhere_and_leads_to_the_settings() {
+    let mut app = app("cat");
+    let _ = app.update(Message::ToggleShellMenu);
+    apply(&mut app, |ui| {
+        ui.point_at(Point::new(700.0, 700.0));
+        ui.simulate(iced_test::simulator::click());
+    });
+    assert!(app.shell_menu.is_none());
+    let _ = app.update(Message::ToggleShellMenu);
+    apply(&mut app, |ui| {
+        ui.click(super::super::shell_menu::CHANGE_DEFAULT).expect("the last item");
+    });
+    assert!(app.shell_menu.is_none());
+    assert_eq!(app.settings.as_ref().map(|dialog| dialog.section), Some(super::super::settings::Section::Shell));
+}
+
+#[test]
 fn a_bookmark_signs_in_with_the_chosen_key() {
     let mut app = app("cat");
     let _ = app.update(Message::StartAddSsh);

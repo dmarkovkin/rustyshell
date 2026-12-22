@@ -10,6 +10,7 @@ use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Theme}
 use super::Message;
 use super::icons::{Icon, icon};
 use super::style::{self, ACCENT, ACCENT_SOFT, BASE, BRIGHT, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT, YELLOW};
+use crate::look::{self, Look, Shade};
 use crate::graph::{Commit, Graph, Label, Row, Scope, age};
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -18,9 +19,9 @@ const MAX_LANES: usize = 8;
 const DOT_RADIUS: f32 = 3.5;
 const LABEL_SIZE: f32 = 11.0;
 const DATE_WIDTH: f32 = 34.0;
-const LANE_COLORS: [Color; 6] = [ACCENT, style::PURPLE, style::GREEN, style::ORANGE, style::CYAN, style::ERROR];
+const LANE_COLORS: [Shade; 6] = [ACCENT, style::PURPLE, style::GREEN, style::ORANGE, style::CYAN, style::ERROR];
 
-fn lane_color(lane: usize) -> Color {
+fn lane_color(lane: usize) -> Shade {
     LANE_COLORS[lane % LANE_COLORS.len()]
 }
 
@@ -40,17 +41,17 @@ struct Lanes {
 #[derive(Default)]
 struct Drawn {
     picture: canvas::Cache,
-    of: std::cell::RefCell<Option<(Row, bool)>>,
+    of: std::cell::RefCell<Option<(Row, bool, Look)>>,
 }
 
 impl canvas::Program<Message> for Lanes {
     type State = Drawn;
 
     fn draw(&self, drawn: &Drawn, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
-        let same = drawn.of.borrow().as_ref().is_some_and(|(row, head)| *row == self.row && *head == self.head);
+        let same = drawn.of.borrow().as_ref().is_some_and(|(row, head, look)| *row == self.row && *head == self.head && *look == look::current());
         if !same {
             drawn.picture.clear();
-            *drawn.of.borrow_mut() = Some((self.row.clone(), self.head));
+            *drawn.of.borrow_mut() = Some((self.row.clone(), self.head, look::current()));
         }
         let geometry = drawn.picture.draw(renderer, bounds.size(), |frame: &mut Frame| {
             let (middle, bottom) = (bounds.height / 2.0, bounds.height);
@@ -68,26 +69,27 @@ impl canvas::Program<Message> for Lanes {
                         builder.quadratic_curve_to(corner, to);
                     }
                 });
-                frame.stroke(&path, Stroke::default().with_color(color).with_width(1.6));
+                frame.stroke(&path, Stroke::default().with_color(color.color()).with_width(1.6));
             }
             let center = Point::new(lane_x(self.row.lane), middle);
             let color = lane_color(self.row.lane);
-            frame.fill(&Path::circle(center, DOT_RADIUS + 0.5), color);
+            frame.fill(&Path::circle(center, DOT_RADIUS + 0.5), color.color());
             // The checked-out commit is hollow.
             if self.head {
-                frame.fill(&Path::circle(center, DOT_RADIUS - 1.2), BASE);
+                frame.fill(&Path::circle(center, DOT_RADIUS - 1.2), BASE.color());
             }
         });
         vec![geometry]
     }
 }
 
-fn pill<'a>(content: Element<'a, Message>, background: Color, border: Color) -> Element<'a, Message> {
+fn pill<'a>(content: Element<'a, Message>, background: impl Into<Color>, border: impl Into<Color>) -> Element<'a, Message> {
+    let (background, border): (Color, Color) = (background.into(), border.into());
     container(content).padding([1, 6]).style(style::card(background, border)).into()
 }
 
 fn label_view<'a>(label: &Label) -> Element<'a, Message> {
-    let word = |value: String, color: Color| text(value).size(LABEL_SIZE).color(color);
+    let word = |value: String, color: Shade| text(value).size(LABEL_SIZE).color(color);
     match label {
         Label::Branch { name, head, remotes } => {
             let mut content = row![].spacing(5).align_y(Alignment::Center);
@@ -101,7 +103,7 @@ fn label_view<'a>(label: &Label) -> Element<'a, Message> {
             pill(content.into(), ACCENT_SOFT, ACCENT_SOFT)
         }
         Label::Remote(name) => pill(word(name.clone(), MUTED).into(), Color::TRANSPARENT, LINE),
-        Label::Tag(name) => pill(word(name.clone(), YELLOW).into(), Color::TRANSPARENT, Color { a: 0.5, ..YELLOW }),
+        Label::Tag(name) => pill(word(name.clone(), YELLOW).into(), Color::TRANSPARENT, YELLOW.faded(0.5)),
     }
 }
 
@@ -121,9 +123,10 @@ fn commit_row<'a>(commit: &Commit, lanes: &Row, width: usize, read_at: i64) -> E
     line.push(subject).push(date).padding([0, 6]).into()
 }
 
-/// The graph's rows. They are rebuilt only when the history changes, not on every terminal frame.
+/// The graph's rows. They are rebuilt only when the history or the look changes, not on every
+/// terminal frame.
 fn rows<'a>(graph: &Arc<Graph>) -> Element<'a, Message> {
-    let key = Arc::as_ptr(graph) as usize;
+    let key = (Arc::as_ptr(graph) as usize, look::current());
     let graph = Arc::clone(graph);
     lazy(key, move |_| {
         let width = graph.rows.iter().map(|row| row.width).max().unwrap_or(1).min(MAX_LANES);
@@ -140,7 +143,7 @@ pub fn scope_controls<'a>(scope: Scope) -> Element<'a, Message> {
             .style(style::choice(scope.all == all))
             .on_press(Message::SetGraphScope(Scope { all, ..scope }))
     };
-    let segments = container(row![choice("All branches", true), choice("Current", false)].spacing(2)).padding(2).style(style::card(PANEL, LINE));
+    let segments = style::segments(row![choice("All branches", true), choice("Current", false)].spacing(2));
     let remotes = checkbox(scope.remotes)
         .label("Remotes")
         .text_size(SMALL_TEXT_SIZE)

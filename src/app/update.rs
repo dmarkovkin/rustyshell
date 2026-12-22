@@ -107,6 +107,7 @@ impl App {
         self.active = Some(index);
         self.confirming_removal = None;
         self.level_menu = None;
+        self.shell_menu = None;
         self.ensure_file_panel();
         if self.workspaces[index].tabs.is_none() {
             self.open_terminal(Launch::default());
@@ -252,6 +253,12 @@ impl App {
                 self.close_forms();
                 self.open_terminal(Launch::default());
             }
+            Message::NewTabWith(shell) => {
+                self.close_forms();
+                self.open_terminal(Launch { program: Some((shell.program, shell.args)), ..Launch::default() });
+            }
+            Message::ToggleShellMenu => self.toggle_shell_menu(),
+            Message::ChooseShell => return self.open_shell_settings(),
             Message::NewTabIn(id) => {
                 let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) else { return Task::none() };
                 self.close_forms();
@@ -285,7 +292,11 @@ impl App {
             Message::Slots(message) => self.slot_message(message),
             Message::StartAddWorkspace => return self.start_add_workspace(),
             Message::StartAddSsh => return self.start_add_ssh(),
+            Message::Escape if self.palette.as_ref().is_some_and(|palette| palette.editor.is_some()) => return self.command_message(CommandMessage::Back),
             Message::Escape => self.release_keyboard(),
+            Message::Enter { run } => return self.command_message(CommandMessage::Submit { run }),
+            Message::AskDesktop => return crate::background::task(crate::look::desktop_is_light, Message::DesktopLight),
+            Message::DesktopLight(light) => self.desktop_light = light,
             Message::Window(message) => return self.window_message(message),
             Message::PathChanged(path) => self.path_changed(path),
             Message::CompletePath => return self.complete_path(),

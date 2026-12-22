@@ -12,26 +12,40 @@ pub mod search;
 pub mod selection;
 pub mod tree;
 
-use alacritty_terminal::vte::ansi::Rgb;
-
+use crate::look::Shade;
 use crate::terminal::frame::Style;
+
+/// How a piece of text looks, whatever the look of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ink {
+    pub color: Shade,
+    pub bold: bool,
+    pub italic: bool,
+    pub dim: bool,
+}
+
+impl From<Ink> for Style {
+    fn from(ink: Ink) -> Self {
+        Self { color: ink.color.rgb(), bold: ink.bold, italic: ink.italic, dim: ink.dim }
+    }
+}
 
 /// A piece of text in one style.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Piece {
     pub text: String,
-    pub style: Style,
+    pub style: Ink,
 }
 
 /// One logical line of a preview.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Line {
     pub pieces: Vec<Piece>,
-    pub background: Option<Rgb>,
+    pub background: Option<Shade>,
 }
 
 impl Line {
-    pub fn push(&mut self, text: impl Into<String>, style: Style) {
+    pub fn push(&mut self, text: impl Into<String>, style: Ink) {
         let text = clean(&text.into());
         match self.pieces.last_mut() {
             Some(last) if last.style == style => last.text.push_str(&text),
@@ -40,7 +54,7 @@ impl Line {
         }
     }
 
-    pub fn plain(text: &str, style: Style) -> Self {
+    pub fn plain(text: &str, style: Ink) -> Self {
         let mut line = Self::default();
         line.push(text, style);
         line
@@ -55,7 +69,7 @@ pub enum RowMark {
     Blank,
     Folder { open: bool },
     /// What happened to a changed file.
-    Letter(char, Rgb),
+    Letter(char, Shade),
 }
 
 /// One row of a list: the file tree or the changed files.
@@ -90,11 +104,11 @@ fn clean(text: &str) -> String {
     output
 }
 
-pub const TEXT_COLOR: Rgb = Rgb { r: 0xc6, g: 0xcb, b: 0xd4 };
-pub const MUTED_COLOR: Rgb = Rgb { r: 0x88, g: 0x8f, b: 0x9c };
+pub const TEXT_COLOR: Shade = Shade::new(0xc6cbd4, 0xc3c9d3, 0x30363f);
+pub const MUTED_COLOR: Shade = Shade::new(0x888f9c, 0x969dab, 0x5f6773);
 
-pub const fn colored(color: Rgb) -> Style {
-    Style { color, bold: false, italic: false, dim: false }
+pub const fn colored(color: Shade) -> Ink {
+    Ink { color, bold: false, italic: false, dim: false }
 }
 
-pub const PLAIN: Style = colored(TEXT_COLOR);
+pub const PLAIN: Ink = colored(TEXT_COLOR);
