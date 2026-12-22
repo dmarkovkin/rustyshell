@@ -1,14 +1,18 @@
 //! Dragging workspaces to other slots of the sidebar, with Shift held.
 
 use super::*;
-use crate::app::slots::SlotMessage;
+use crate::app::slots::{List, SlotMessage, Spot};
 
 fn slot(app: &mut App, message: SlotMessage) {
     let _ = app.update(Message::Slots(message));
 }
 
+fn folder(slot: u32) -> Spot {
+    Spot { list: List::Folders, slot: Some(slot) }
+}
+
 fn order(app: &App) -> Vec<Option<String>> {
-    crate::app::slots::layout(&app.workspaces, false).into_iter().map(|index| index.map(|index| app.workspaces[index].record.name.clone())).collect()
+    crate::app::slots::layout(&app.workspaces, List::Folders).into_iter().map(|index| index.map(|index| app.workspaces[index].record.name.clone())).collect()
 }
 
 #[test]
@@ -28,7 +32,7 @@ fn shift_and_a_drag_move_a_workspace_and_leave_its_slot_empty() {
         ui.point_at(below);
         ui.simulate([moved(below)]);
     });
-    assert_eq!(app.slot_drag.and_then(|drag| drag.over), Some(3));
+    assert_eq!(app.slot_drag.and_then(|drag| drag.over), Some(folder(3)));
     slot(&mut app, SlotMessage::Drop);
     assert!(app.slot_drag.is_none());
     let name = |name: &str| Some(name.to_owned());
@@ -44,8 +48,8 @@ fn the_active_workspace_stays_active_while_others_move() {
     let mut app = super::workspaces::with_workspaces(&["one", "two", "three"]);
     let _ = app.update(Message::SelectWorkspace(2));
     slot(&mut app, SlotMessage::Start(1));
-    slot(&mut app, SlotMessage::Over(2));
-    slot(&mut app, SlotMessage::Leave(1));
+    slot(&mut app, SlotMessage::Over(folder(2)));
+    slot(&mut app, SlotMessage::Leave(folder(1)));
     slot(&mut app, SlotMessage::Drop);
     let name = |name: &str| Some(name.to_owned());
     assert_eq!(order(&app), [None, name("two"), name("one"), name("three")]);
@@ -60,17 +64,17 @@ fn the_active_workspace_stays_active_while_others_move() {
 fn a_drop_outside_any_slot_changes_nothing_and_a_gap_closes() {
     let mut app = super::workspaces::with_workspaces(&["one", "two"]);
     slot(&mut app, SlotMessage::Start(1));
-    slot(&mut app, SlotMessage::Over(3));
-    slot(&mut app, SlotMessage::Leave(3));
+    slot(&mut app, SlotMessage::Over(folder(3)));
+    slot(&mut app, SlotMessage::Leave(folder(3)));
     slot(&mut app, SlotMessage::Drop);
     let name = |name: &str| Some(name.to_owned());
     assert_eq!(order(&app), [name("one"), name("two")]);
     slot(&mut app, SlotMessage::Start(2));
-    slot(&mut app, SlotMessage::Over(3));
+    slot(&mut app, SlotMessage::Over(folder(3)));
     slot(&mut app, SlotMessage::Drop);
     assert_eq!(order(&app), [name("one"), None, None, name("two")]);
     assert!(ui(&app).find("two").is_ok());
-    slot(&mut app, SlotMessage::CloseGap { remote: false, slot: 1 });
+    slot(&mut app, SlotMessage::CloseGap { list: List::Folders, slot: 1 });
     assert_eq!(order(&app), [name("one"), None, name("two")]);
     // A new workspace goes after the last slot.
     let _ = app.update(Message::StartAddWorkspace);

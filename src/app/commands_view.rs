@@ -9,6 +9,7 @@ use super::icons::{Icon, SMALL, icon, row_tool};
 use super::marks::{self, mark};
 use super::modal::{field, footer, hint, key, key_hint, main, modal, named, note, parts, quiet, title};
 use super::style::{self, ACCENT, BRIGHT, ERROR, FAINT, LINE, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE};
+use super::tile_view;
 use super::top_bar::SEMIBOLD;
 use crate::library::SavedCommand;
 use crate::look::Shade;
@@ -68,21 +69,21 @@ fn command_buttons<'a>(palette: &Palette, index: usize, alias: &str, selected: b
 
 fn line<'a>(palette: &Palette, found: &Found, position: usize) -> Element<'a, Message> {
     let selected = position == palette.selected;
-    let picture = match (found.entry, found.status) {
-        (Entry::Action(action), _) => icon(action.icon(), SMALL, MUTED),
-        (Entry::Workspace(_), _) => icon(Icon::Folder, SMALL, MUTED),
-        (_, Some(status)) => mark(status, marks::SIZE),
+    let picture = match (found.entry, found.tile.clone()) {
+        (_, Some(tile)) => tile.view(tile_view::SIZE),
+        (Entry::Action(action), None) => icon(action.icon(), SMALL, MUTED),
         _ => icon(Icon::Prompt, SMALL, MUTED),
     };
     let mono = matches!(found.entry, Entry::Command(_));
     let detail = marked(&found.detail, &palette.query, SMALL_TEXT_SIZE, FAINT, if mono { Font::MONOSPACE } else { Font::DEFAULT });
     let mut content = row![
-        container(picture).width(16).center_x(16),
+        container(picture).center_x(tile_view::SIZE),
         container(marked(&found.title, &palette.query, TEXT_SIZE, BRIGHT, Font::DEFAULT)).width(TITLE_WIDTH).clip(true),
         container(detail).width(Length::Fill).clip(true),
     ]
     .spacing(10)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .push(found.status.map(|status| mark(status, marks::SIZE)));
     if let Entry::Action(action) = found.entry
         && let Some(keys) = action.keys()
     {

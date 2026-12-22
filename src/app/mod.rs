@@ -13,7 +13,9 @@ mod forms;
 mod git_actions;
 mod git_dialogs;
 mod graph_view;
+mod groups;
 mod icons;
+mod item_menu;
 mod launch;
 mod level_menu;
 mod link_view;
@@ -36,6 +38,7 @@ mod slots;
 mod style;
 mod subscriptions;
 mod terminal_events;
+mod tile_view;
 mod top_bar;
 mod update;
 mod usage_view;
@@ -54,7 +57,7 @@ use crate::link::{Approval, Hub, LinkEvent};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::ColorScheme;
 use crate::sandbox::{self, Isolation};
-use crate::store::{SavedState, Store, WorkspaceRecord, folder_name};
+use crate::store::{SavedState, Store, WorkspaceGroup, WorkspaceRecord, folder_name};
 use crate::tabs::Tabs;
 use crate::terminal::{EventSender, Launch, Terminal, TerminalEvent, TerminalId};
 use commands::Palette;
@@ -205,6 +208,10 @@ pub struct App {
     env_input: EnvInput,
     confirming_removal: Option<u64>,
     level_menu: Option<level_menu::LevelMenu>,
+    /// The menu of a line of the sidebar that is open.
+    item_menu: Option<groups::ItemMenu>,
+    /// The groups of workspaces, in the order the sidebar shows them.
+    groups: Vec<WorkspaceGroup>,
     /// The shells the top bar offers for a new terminal, while its menu is open.
     shell_menu: Option<Vec<shell_menu::ShellItem>>,
     files_open: bool,
@@ -253,7 +260,7 @@ fn first_run_workspace(settings: &[PathBuf]) -> Option<WorkspaceRecord> {
         }
         _ => Isolation::Full,
     };
-    Some(WorkspaceRecord { id: 1, name, directory, isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false })
+    Some(WorkspaceRecord { id: 1, name, directory, isolation, ..Default::default() })
 }
 
 impl App {
@@ -280,12 +287,19 @@ impl App {
             files_width,
             claude_usage,
             own_frame,
+            groups,
             mut workspaces,
         } = store.load();
         if workspaces.is_empty() {
             workspaces.extend(first_run_workspace(&store.protected()));
         }
-        slots::normalize(&mut workspaces);
+        slots::normalize(&mut workspaces, &groups);
+        slots::color(&mut workspaces);
+        let now = crate::usage::now();
+        for record in &mut workspaces {
+            // Nobody wrote down when it was opened, so it counts from now.
+            record.opened.get_or_insert(now);
+        }
         let active = workspaces
             .iter()
             .position(|workspace| Some(workspace.id) == active_workspace)
@@ -336,6 +350,8 @@ impl App {
             env_input: EnvInput::default(),
             confirming_removal: None,
             level_menu: None,
+            item_menu: None,
+            groups,
             shell_menu: None,
             files_open: false,
             next_workspace: next_workspace.max(highest_id + 1),
@@ -384,6 +400,7 @@ impl App {
             && self.renaming.is_none()
             && self.link_dialog.is_none()
             && self.access_dialog.is_none()
+            && self.item_menu.is_none()
             && self.approvals.is_empty()
             && !self.window.confirming_close;
         let forms_closed = self.add_form.is_none() && self.ssh_form.is_none() && dialogs_closed;
@@ -418,6 +435,11 @@ impl App {
     }
 
     fn save(&self) {
+        let now = crate::usage::now();
+        let record = |workspace: &Workspace| {
+            let opened = if workspace.tabs.is_some() { Some(now) } else { workspace.record.opened };
+            WorkspaceRecord { opened, ..workspace.record.clone() }
+        };
         let state = SavedState {
             font_size: self.font_size,
             font_family: self.font_family.clone(),
@@ -437,7 +459,8 @@ impl App {
             files_width: Some(self.files_width),
             claude_usage: self.claude_usage,
             own_frame: self.own_frame,
-            workspaces: self.workspaces.iter().map(|workspace| workspace.record.clone()).collect(),
+            groups: self.groups.clone(),
+            workspaces: self.workspaces.iter().map(record).collect(),
         };
         if let Err(error) = self.store.save_later(&state) {
             eprintln!("{APP_NAME}: cannot save state: {error}");

@@ -6,6 +6,7 @@ use iced::Task;
 use iced::widget::operation;
 
 use super::level_menu::{LevelMenu, Place};
+use super::slots::List;
 use super::file_panel::{Search, search_input_id};
 use super::env_dialog::env_input_id;
 use super::add_dialogs::{path_input_id, ssh_input_id};
@@ -98,6 +99,7 @@ impl App {
         self.add_form = None;
         self.ssh_form = None;
         self.level_menu = None;
+        self.item_menu = None;
         self.shell_menu = None;
         self.env_dialog = None;
         self.access_dialog = None;
@@ -322,10 +324,11 @@ impl App {
     fn add_workspace(&mut self, name: String, directory: PathBuf, isolation: Isolation, ssh: Option<SshBookmark>) {
         let id = self.next_workspace;
         self.next_workspace += 1;
-        let slot = super::slots::next_slot(&self.workspaces, ssh.is_some());
-        let record = WorkspaceRecord { id, name, directory, isolation, ssh, env: Vec::new(), access: Default::default(), slot, collapsed: false };
+        let slot = super::slots::next_slot(&self.workspaces, if ssh.is_some() { List::Bookmarks } else { List::Folders });
+        let record = WorkspaceRecord { id, name, directory, isolation, ssh, slot, ..Default::default() };
         self.workspaces.push(Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None });
         self.arrange();
+        super::slots::color(&mut self.workspaces);
         if let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) {
             self.select_workspace(index);
         }

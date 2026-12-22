@@ -151,9 +151,10 @@ impl App {
 
     pub(super) fn close_tab(&mut self, id: TerminalId) {
         let Some((workspace, tab)) = self.locate(id) else { return };
-        let tabs = &mut self.workspaces[workspace].tabs;
-        if tabs.as_mut().is_some_and(|tabs| !tabs.remove(tab)) {
-            *tabs = None;
+        let item = &mut self.workspaces[workspace];
+        if item.tabs.as_mut().is_some_and(|tabs| !tabs.remove(tab)) {
+            item.tabs = None;
+            item.record.opened = Some(crate::usage::now());
         }
         self.stop_unused_docker(workspace);
         self.forget_terminals([id]);

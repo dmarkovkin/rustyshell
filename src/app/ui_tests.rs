@@ -39,11 +39,7 @@ fn app(script: &str) -> App {
         name: "test".to_owned(),
         directory: std::env::temp_dir(),
         isolation: Isolation::Full,
-        ssh: None,
-        env: Vec::new(),
-        access: Default::default(),
-        slot: 0,
-        collapsed: false,
+        ..Default::default()
     };
     // The layout the tests measure is the one under the system's frame, on every system.
     store.save(&SavedState { workspaces: vec![workspace], own_frame: Some(false), ..SavedState::default() }).expect("save");
@@ -566,6 +562,9 @@ mod links;
 
 #[path = "slot_tests.rs"]
 mod slots;
+
+#[path = "group_tests.rs"]
+mod groups;
 
 fn interrupts(messages: &[Message]) -> bool {
     messages.iter().any(|message| matches!(message, Message::View(Action::Input(bytes)) if bytes == b"\x03"))

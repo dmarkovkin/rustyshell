@@ -31,6 +31,7 @@ mod ssh;
 mod store;
 mod tabs;
 mod terminal;
+mod tile;
 #[cfg(test)]
 mod test_folder;
 mod untrusted;

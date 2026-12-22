@@ -12,6 +12,7 @@ use super::marks::{self, mark};
 use super::popover::popover;
 use super::shell_menu::{ShellItem, shell_menu};
 use super::sidebar::short_path;
+use super::tile_view::Tile;
 use super::style::{self, ACCENT, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE, level_color};
 use super::window_frame::{WindowState, controls, drag_area};
 use super::{Message, Workspace};
@@ -25,6 +26,7 @@ pub const BAR_HEIGHT: f32 = 46.0;
 const ROOM_FOR_BRANCH: f32 = 650.0;
 /// A longer branch name is cut.
 const BRANCH_WIDTH: f32 = 180.0;
+const TILE: f32 = 22.0;
 const NOTICE_WIDTH: f32 = 480.0;
 pub const SEMIBOLD: Font = Font { weight: font::Weight::Semibold, ..Font::DEFAULT };
 pub const SEARCH: &str = "Search commands, terminals and actions  Ctrl+Shift+P";
@@ -58,10 +60,10 @@ fn title<'a>(state: BarState<'a>) -> Element<'a, Message> {
     let mut line = row![].spacing(8).align_y(Alignment::Center);
     let tab = state.workspace.and_then(|workspace| workspace.tabs.as_ref()).map(Tabs::active);
     if let Some(workspace) = state.workspace {
-        line = line.push(tab.map(|tab| mark(tab.status(), marks::SIZE))).push(plain_text(workspace.record.name.as_str(), TEXT_SIZE, if tab.is_some() { MUTED } else { BRIGHT }));
+        line = line.push(Tile::of(&workspace.record).view(TILE)).push(plain_text(workspace.record.name.as_str(), TEXT_SIZE, if tab.is_some() { MUTED } else { BRIGHT }));
     }
     if let Some(tab) = tab {
-        line = line.push(plain_text("/", TEXT_SIZE, FAINT)).push(plain_text(tab.label(), TEXT_SIZE, BRIGHT).font(SEMIBOLD));
+        line = line.push(plain_text("/", TEXT_SIZE, FAINT)).push(mark(tab.status(), marks::SIZE)).push(plain_text(tab.label(), TEXT_SIZE, BRIGHT).font(SEMIBOLD));
     }
     if let Some(notice) = state.notice {
         // The bar may be too short for the reason, which then shows whole on hover.

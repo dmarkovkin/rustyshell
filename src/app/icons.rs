@@ -49,6 +49,7 @@ pub enum Icon {
     Next,
     /// An open branch of the tree, or a list that opens.
     Down,
+    Up,
     Check,
     /// The isolation level.
     Shield,
@@ -236,6 +237,7 @@ fn shape(icon: Icon) -> Path {
         Icon::Previous => line(b, &[(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)]),
         Icon::Next => line(b, &[(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)]),
         Icon::Down => line(b, &[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)]),
+        Icon::Up => line(b, &[(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)]),
         Icon::Check => line(b, &[(3.0, 8.6), (6.4, 12.0), (13.0, 4.6)]),
         Icon::External => {
             round(b, &[(7.0, 3.6), (2.6, 3.6), (2.6, 13.4), (12.4, 13.4), (12.4, 9.0)], false);

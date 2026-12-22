@@ -10,6 +10,7 @@ use super::env_dialog::env_dialog;
 use super::file_panel::{PanelState, file_panel};
 use super::git_dialogs::{branch_dialog, commit_dialog, keys_dialog};
 use super::pane_frame::{HAIRLINE, PaneFrame};
+use super::groups::ItemMenu;
 use super::level_menu::{Place, Popup};
 use super::link_view::{LinkState, approval_dialog, link_dialog};
 use super::settings_view::{Current, settings_dialog};
@@ -170,6 +171,12 @@ impl App {
                 shown: self.active_terminal().map(crate::terminal::Terminal::id),
                 confirming_removal: self.confirming_removal,
                 popup: beside(Place::Sidebar),
+                group_menu: match self.item_menu {
+                    Some(ItemMenu::Group(id)) if free => Some(id),
+                    _ => None,
+                },
+                groups: &self.groups,
+                now: crate::usage::now(),
                 shift: self.shift_held,
                 drag: self.slot_drag,
                 renaming: self.renaming.as_ref(),

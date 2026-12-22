@@ -1,4 +1,4 @@
-//! What a workspace's shield opens: the menu of isolation levels and, for a sandbox, the
+//! What a workspace's level opens: the menu of isolation levels and, for a sandbox, the
 //! settings of what it may reach. Both drop from the button that was pressed.
 
 use iced::widget::{button, column, container, row, text};
@@ -6,18 +6,21 @@ use iced::{Alignment, Element, Length};
 
 use super::access::{AccessDialog, AccessMessage};
 use super::access_view::access_dialog;
+use super::groups::ItemMenu;
 use super::icons::{Icon, SMALL, icon};
+use super::item_menu::menu_of;
 use super::style::{self, ACCENT, ERROR, FAINT, SMALL_TEXT_SIZE, TEXT_SIZE, isolation_color};
 use super::{App, Message, Workspace};
 use crate::sandbox::Isolation;
+use crate::store::WorkspaceGroup;
 
 const WIDTH: f32 = 250.0;
 
-/// Which of a workspace's shields was pressed.
+/// Where a menu of a workspace opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     TopBar,
-    /// The workspace's line in the sidebar.
+    /// The workspace's line in the sidebar, whose own menu leads here.
     Sidebar,
 }
 
@@ -28,17 +31,19 @@ pub struct LevelMenu {
     pub place: Place,
 }
 
-/// What a shield shows below itself.
+/// What drops from a workspace's line, or from its level in the top bar.
 #[derive(Clone, Copy)]
 pub enum Popup<'a> {
     Levels(&'a Workspace),
     Access(&'a Workspace, &'a AccessDialog),
+    /// The menu of its line, or the groups it can move to.
+    Item { workspace: &'a Workspace, choosing_group: bool, groups: &'a [WorkspaceGroup] },
 }
 
 impl<'a> Popup<'a> {
     pub fn workspace(self) -> u64 {
         match self {
-            Self::Levels(workspace) | Self::Access(workspace, _) => workspace.record.id,
+            Self::Levels(workspace) | Self::Access(workspace, _) | Self::Item { workspace, .. } => workspace.record.id,
         }
     }
 
@@ -46,19 +51,27 @@ impl<'a> Popup<'a> {
         match self {
             Self::Levels(workspace) => level_menu(workspace),
             Self::Access(workspace, dialog) => access_dialog(workspace, dialog),
+            Self::Item { workspace, choosing_group, groups } => menu_of(workspace, choosing_group, groups),
         }
     }
 }
 
 impl App {
-    /// The open menu or settings and the shield they belong to. The top bar has only the active
-    /// workspace's shield, so what belongs to another one shows at its line in the sidebar.
+    /// The open menu or settings and where they show. The top bar has only the active
+    /// workspace's level, so what belongs to another one shows at its line in the sidebar.
     pub(super) fn popup(&self) -> Option<(Popup<'_>, Place)> {
         let find = |id: u64| self.workspaces.iter().find(|item| item.record.id == id);
         let (popup, place) = match (&self.access_dialog, self.level_menu) {
             (Some(dialog), _) => (Popup::Access(find(dialog.workspace)?, dialog), dialog.place),
             (None, Some(menu)) => (Popup::Levels(find(menu.workspace)?), menu.place),
-            (None, None) => return None,
+            (None, None) => {
+                let (id, choosing_group) = match self.item_menu? {
+                    ItemMenu::Workspace(id) => (id, false),
+                    ItemMenu::GroupsFor(id) => (id, true),
+                    ItemMenu::Group(_) => return None,
+                };
+                (Popup::Item { workspace: find(id)?, choosing_group, groups: &self.groups }, Place::Sidebar)
+            }
         };
         let active = self.active_workspace().map(|workspace| workspace.record.id);
         Some((popup, if active == Some(popup.workspace()) { place } else { Place::Sidebar }))

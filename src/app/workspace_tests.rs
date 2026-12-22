@@ -17,11 +17,7 @@ pub(super) fn with_workspaces(names: &[&str]) -> App {
             name: (*name).to_owned(),
             directory: directory.clone(),
             isolation: Isolation::Full,
-            ssh: None,
-            env: Vec::new(),
-            access: Default::default(),
-            slot: 0,
-            collapsed: false,
+            ..Default::default()
         })
         .collect();
     store.save(&SavedState { workspaces, ..SavedState::default() }).expect("save");
@@ -136,8 +132,8 @@ fn workspaces_and_zoom_survive_a_restart() {
     let directory = std::env::temp_dir();
     let saved = SavedState {
         workspaces: vec![
-            WorkspaceRecord { id: 4, name: "a".to_owned(), directory: directory.clone(), isolation: Isolation::Sandbox, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false },
-            WorkspaceRecord { id: 9, name: "b".to_owned(), directory, isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false },
+            WorkspaceRecord { id: 4, name: "a".to_owned(), directory: directory.clone(), isolation: Isolation::Sandbox, ..Default::default() },
+            WorkspaceRecord { id: 9, name: "b".to_owned(), directory, isolation: Isolation::Full, ..Default::default() },
         ],
         ..SavedState::default()
     };
@@ -186,7 +182,7 @@ fn project() -> std::path::PathBuf {
 
 fn with_project() -> App {
     let store = temporary_store();
-    let record = WorkspaceRecord { id: 1, name: "p".to_owned(), directory: project(), isolation: Isolation::Full, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false };
+    let record = WorkspaceRecord { id: 1, name: "p".to_owned(), directory: project(), isolation: Isolation::Full, ..Default::default() };
     let state = SavedState { workspaces: vec![record], ..SavedState::default() };
     store.save(&state).expect("save");
     App::new(Launch::default(), store)
@@ -472,11 +468,7 @@ fn a_sandbox_that_cannot_start_opens_no_terminal() {
         name: "root".to_owned(),
         directory: std::path::PathBuf::from("/"),
         isolation: Isolation::Sandbox,
-        ssh: None,
-        env: Vec::new(),
-        access: Default::default(),
-        slot: 0,
-        collapsed: false,
+        ..Default::default()
     };
     let state = SavedState { workspaces: vec![record], ..SavedState::default() };
     store.save(&state).expect("save");
@@ -922,7 +914,7 @@ fn repository() -> std::path::PathBuf {
 
 pub(super) fn with_repository(isolation: Isolation) -> App {
     let store = temporary_store();
-    let record = WorkspaceRecord { id: 1, name: "repo".to_owned(), directory: repository(), isolation, ssh: None, env: Vec::new(), access: Default::default(), slot: 0, collapsed: false };
+    let record = WorkspaceRecord { id: 1, name: "repo".to_owned(), directory: repository(), isolation, ..Default::default() };
     store.save(&SavedState { workspaces: vec![record], ..SavedState::default() }).expect("save");
     if isolation != Isolation::Full {
         // In a home without this folder fish spends its first seconds reading every manual page.

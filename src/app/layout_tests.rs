@@ -52,14 +52,19 @@ fn the_sidebar_lists_every_terminal_and_switches_to_it() {
 }
 
 #[test]
-fn the_shield_in_a_line_opens_the_levels_and_starts_nothing() {
+fn the_menu_of_a_line_leads_to_the_levels_and_starts_nothing() {
     let mut app = super::workspaces::with_workspaces(&["one", "two"]);
     (app.workspaces[0].tabs, app.active) = (None, None);
     apply(&mut app, |ui| {
-        ui.click(tool_id(super::super::sidebar::LEVEL)).expect("the first workspace's shield");
+        let line = ui.find("one").expect("the first workspace").bounds().center();
+        ui.point_at(line);
+        ui.simulate([press(Button::Right), release(Button::Right)]);
+    });
+    apply(&mut app, |ui| {
+        ui.click(super::super::item_menu::LEVEL).expect("the item of the menu");
     });
     assert_eq!(app.level_menu.map(|menu| menu.workspace), Some(1));
-    assert!(app.workspaces[0].tabs.is_none() && app.active.is_none(), "the line below the shield was not pressed");
+    assert!(app.workspaces[0].tabs.is_none() && app.active.is_none(), "the line was not pressed");
 }
 
 #[test]

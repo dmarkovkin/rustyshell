@@ -35,6 +35,8 @@ pub enum Message {
     /// The terminals a close, a removal or a change of level waited for have ended, or have not.
     TerminalsEnded { after: super::terminal_events::AfterEnd, ended: Vec<TerminalId>, result: Result<(), String> },
     SelectWorkspace(u64),
+    /// The groups of workspaces, and the menus of the sidebar.
+    Groups(super::groups::GroupMessage),
     /// Dragging workspaces to other slots of the sidebar.
     Slots(super::slots::SlotMessage),
     RemoveWorkspace(u64),

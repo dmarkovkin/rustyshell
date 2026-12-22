@@ -68,9 +68,13 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 
 ## Workspaces and terminals
 
-The sidebar lists every open terminal under its workspace. Click one to switch to it. The shield before a workspace's name shows its isolation level and changes it. Point at a line to see its buttons: `+` opens another terminal in the workspace, the chain links a terminal with others. The arrow at the start of a workspace's line folds its terminals. The name of a workspace without terminals is dimmer.
+The sidebar lists every open terminal under its workspace. Click one to switch to it. A colored shield at the end of a workspace's line marks one that runs in a sandbox. Point at a line to see its buttons: `+` opens another terminal in the workspace, the chain links a terminal with others. The arrow at the start of a workspace's line folds its terminals.
 
-Double-click a workspace, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks. You can leave empty slots between them to form groups; the `−` on an empty slot removes it.
+Each workspace has a colored tile with letters from its name, which also shows in the top bar and in the search window. Right-click a workspace to change the color or the letters, rename it, move it to a group or change its isolation level. A workspace that has no open terminals and wasn't opened for a week is dimmed, but keeps its place.
+
+To make a group, right-click a workspace and choose **Move to group → New group…**. Groups come first, and the workspaces outside them follow under **Ungrouped**. Click a group's name to fold it. A folded group shows an amber mark when a terminal in it waits for your answer. Right-click a group to rename, move or remove it; its workspaces stay in the list. SSH bookmarks have a list of their own and don't go into groups.
+
+Double-click a workspace, group, terminal or SSH bookmark to rename it. Hold Shift and drag to reorder workspaces and bookmarks or to move a workspace to another group. Dropped on a group's name it goes to the end of the group, and on **Ungrouped** it leaves its group. If every workspace is in a group, use the **Workspaces** title instead. You can leave empty slots between workspaces; the `−` on an empty slot removes it.
 
 The mark next to a terminal shows its status:
 
@@ -121,7 +125,7 @@ Changes apply to new terminals. A sandbox receives only the variables listed her
 
 ## Sandboxes
 
-Each workspace has an isolation level. Click the shield on its line, or the level in the top bar, to open the menu that changes it; this restarts its terminals.
+Each workspace has an isolation level. To change it, click the level in the top bar, or right-click the workspace and choose **Isolation level**; this restarts its terminals.
 
 | Level | What its terminals can access |
 | --- | --- |

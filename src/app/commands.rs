@@ -7,6 +7,7 @@ use iced::widget::{Id, operation};
 use super::actions::Action;
 use super::reveal::reveal;
 use super::style::Status;
+use super::tile_view::Tile;
 use super::{App, Message};
 use crate::library::{SavedCommand, filter, store};
 use super::sidebar::short_path;
@@ -80,6 +81,8 @@ pub struct Found {
     pub entry: Entry,
     pub title: String,
     pub detail: String,
+    /// The tile of the workspace it is or belongs to.
+    pub tile: Option<Tile>,
     /// The state of a terminal, for its mark.
     pub status: Option<Status>,
 }
@@ -116,7 +119,7 @@ impl App {
         let query = palette.query.trim().to_lowercase();
         let commands = filter(&self.commands, &query).into_iter().map(|index| {
             let SavedCommand { alias, command } = &self.commands[index];
-            Found { entry: Entry::Command(index), title: alias.clone(), detail: command.lines().next().unwrap_or_default().to_owned(), status: None }
+            Found { entry: Entry::Command(index), title: alias.clone(), detail: command.lines().next().unwrap_or_default().to_owned(), tile: None, status: None }
         });
         let shown = self.active_terminal().map(crate::terminal::Terminal::id);
         let mut terminals = Vec::new();
@@ -128,11 +131,12 @@ impl App {
                     entry: Entry::Terminal(tab.id),
                     title: tab.label().to_owned(),
                     detail: record.name.clone(),
+                    tile: Some(Tile::of(record)),
                     status: Some(tab.status()),
                 }));
             } else {
                 let detail = record.ssh.as_ref().map_or_else(|| short_path(&record.directory), |bookmark| format!("SSH, {}", SshBookmark::label(bookmark)));
-                terminals.push(Found { entry: Entry::Workspace(record.id), title: record.name.clone(), detail, status: None });
+                terminals.push(Found { entry: Entry::Workspace(record.id), title: record.name.clone(), detail, tile: Some(Tile::of(record)), status: None });
             }
         }
         let place = self.active_workspace().map_or("", |workspace| workspace.record.name.as_str());
@@ -140,6 +144,7 @@ impl App {
             entry: Entry::Action(action),
             title: action.label().to_owned(),
             detail: if action.in_workspace() { format!("in {place}") } else { String::new() },
+            tile: None,
             status: None,
         });
         // An action is found by its name alone, or a workspace's name would bring all of them.

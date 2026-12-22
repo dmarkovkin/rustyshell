@@ -13,12 +13,13 @@ use crate::look::{LookColors, Theme};
 use crate::sandbox::{Access, Isolation};
 use crate::shells::ShellCommand;
 use crate::terminal::palette::ColorScheme;
+use crate::tile::Hue;
 use crate::ssh::SshBookmark;
 
 const FILE_NAME: &str = "state.json";
 const APP_DIRECTORY: &str = "rustyshell";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceRecord {
     pub id: u64,
     pub name: String,
@@ -38,6 +39,28 @@ pub struct WorkspaceRecord {
     #[serde(default)]
     pub slot: u32,
     /// Its terminals are hidden in the sidebar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// The group it is listed in. Bookmarks have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
+    /// The color of its tile, given to it once and kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<Hue>,
+    /// The letters the user put on its tile in place of those of its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letters: Option<String>,
+    /// When it was last on screen or had a terminal, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<i64>,
+}
+
+/// A named group of workspaces in the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroup {
+    pub id: u64,
+    pub name: String,
+    /// Its workspaces are hidden.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
 }
@@ -78,6 +101,8 @@ pub struct SavedState {
     /// Whether the application draws the window's frame and buttons itself. Without a choice,
     /// it does on Windows and leaves it to the system elsewhere.
     pub own_frame: Option<bool>,
+    /// In the order the sidebar shows them.
+    pub groups: Vec<WorkspaceGroup>,
     pub workspaces: Vec<WorkspaceRecord>,
 }
 
@@ -102,6 +127,7 @@ impl Default for SavedState {
             files_width: None,
             claude_usage: false,
             own_frame: None,
+            groups: Vec::new(),
             workspaces: Vec::new(),
         }
     }

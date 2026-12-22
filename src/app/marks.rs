@@ -19,8 +19,6 @@ const GRID: f32 = 16.0;
 const CENTER: Point = Point::new(8.0, 8.0);
 /// The size of a mark in a row of text.
 pub const SIZE: f32 = 14.0;
-/// The size of the mark in a notice.
-pub const LARGE: f32 = 18.0;
 
 struct Drawing(Status);
 

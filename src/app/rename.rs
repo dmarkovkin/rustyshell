@@ -1,4 +1,4 @@
-//! Renaming a workspace, a bookmark or a tab in place: a double click turns the name into a field.
+//! Renaming a workspace, a bookmark, a group or a tab in place: a double click turns the name into a field.
 
 use iced::widget::{Id, mouse_area, operation, text_input};
 use iced::{Element, Task};
@@ -12,6 +12,7 @@ const MAX_NAME: usize = 80;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenameTarget {
     Workspace(u64),
+    Group(u64),
     Tab(TerminalId),
 }
 
@@ -27,7 +28,7 @@ pub enum RenameMessage {
     Submit,
 }
 
-fn input_id() -> Id {
+pub fn input_id() -> Id {
     Id::new("rename")
 }
 
@@ -54,6 +55,7 @@ impl App {
             RenameTarget::Workspace(id) => {
                 self.workspaces.iter().find(|item| item.record.id == id).map(|item| item.record.name.clone())
             }
+            RenameTarget::Group(id) => self.groups.iter().find(|group| group.id == id).map(|group| group.name.clone()),
             RenameTarget::Tab(id) => {
                 let (workspace, tab) = self.locate(id)?;
                 self.workspaces[workspace].tabs.as_ref()?.iter().nth(tab).map(|tab| tab.label().to_owned())
@@ -84,13 +86,20 @@ impl App {
         }
     }
 
-    /// An empty name gives a tab back the title its program sets, and leaves a workspace as it was.
+    /// An empty name gives a tab back the title its program sets, and leaves a workspace or a group as it was.
     fn apply_name(&mut self, target: RenameTarget, name: &str) {
         match target {
             RenameTarget::Workspace(id) => {
                 let item = self.workspaces.iter_mut().find(|item| item.record.id == id);
                 if let Some(item) = item.filter(|_| !name.is_empty()) {
                     item.record.name = name.to_owned();
+                    self.save();
+                }
+            }
+            RenameTarget::Group(id) => {
+                let group = self.groups.iter_mut().find(|group| group.id == id);
+                if let Some(group) = group.filter(|_| !name.is_empty()) {
+                    group.name = name.to_owned();
                     self.save();
                 }
             }

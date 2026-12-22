@@ -107,7 +107,9 @@ impl App {
         self.active = Some(index);
         self.confirming_removal = None;
         self.level_menu = None;
+        self.item_menu = None;
         self.shell_menu = None;
+        self.workspaces[index].record.opened = Some(crate::usage::now());
         self.ensure_file_panel();
         if self.workspaces[index].tabs.is_none() {
             self.open_terminal(Launch::default());
@@ -201,6 +203,7 @@ impl App {
         let workspace = &mut self.workspaces[index];
         let stopped = workspace.tabs.take();
         workspace.record.isolation = level;
+        workspace.record.opened = Some(crate::usage::now());
         workspace.error = None;
         // The terminals are gone; a new one starts the proxy at the new level, if it has one.
         let id = workspace.record.id;
@@ -290,6 +293,7 @@ impl App {
             }
             Message::RemoveWorkspace(id) => self.remove_workspace(id),
             Message::Slots(message) => self.slot_message(message),
+            Message::Groups(message) => return self.group_message(message),
             Message::StartAddWorkspace => return self.start_add_workspace(),
             Message::StartAddSsh => return self.start_add_ssh(),
             Message::Escape if self.palette.as_ref().is_some_and(|palette| palette.editor.is_some()) => return self.command_message(CommandMessage::Back),

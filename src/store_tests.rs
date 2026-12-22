@@ -53,16 +53,18 @@ fn sample() -> SavedState {
         claude_usage: true,
         own_frame: Some(true),
         shell: Some(crate::shells::ShellCommand { program: "/bin/zsh".to_owned(), args: vec!["-l".to_owned()] }),
+        groups: vec![WorkspaceGroup { id: 2, name: "Work".to_owned(), collapsed: true }],
         workspaces: vec![WorkspaceRecord {
             id: 7,
             name: "project".to_owned(),
             directory: PathBuf::from("/tmp/project"),
             isolation: Isolation::Offline,
-            ssh: None,
-            env: Vec::new(),
-            access: Default::default(),
             slot: 3,
-            collapsed: false,
+            group: Some(2),
+            hue: Some(crate::tile::Hue::Slate),
+            letters: Some("PJ".to_owned()),
+            opened: Some(1_790_000_000),
+            ..WorkspaceRecord::default()
         }],
     }
 }

@@ -219,8 +219,7 @@ impl Paint {
     pub fn rgb(self, shade: Shade) -> Rgb {
         let color = shade.rgb_in(self.look);
         let Some((ground, ink)) = self.own else { return color };
-        let spread = color.r.max(color.g).max(color.b) - color.r.min(color.g).min(color.b);
-        if spread > GRAY_SPREAD {
+        if !shade.is_gray_in(self.look) {
             return color;
         }
         let (old_ground, old_ink) = (GROUND.rgb_in(self.look), INK.rgb_in(self.look));
@@ -285,6 +284,12 @@ impl Shade {
             Look::Light => self.light,
         };
         Rgb { r: (value >> 16) as u8, g: (value >> 8) as u8, b: value as u8 }
+    }
+
+    /// Whether it follows the background and the text color the user sets.
+    pub fn is_gray_in(self, look: Look) -> bool {
+        let color = self.rgb_in(look);
+        color.r.max(color.g).max(color.b) - color.r.min(color.g).min(color.b) <= GRAY_SPREAD
     }
 
     pub fn rgb(self) -> Rgb {
