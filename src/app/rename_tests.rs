@@ -89,6 +89,9 @@ fn a_terminal_is_called_by_what_goes_on_there() {
     let tab = app.active_tabs().expect("tabs").active();
     assert_eq!((tab.label(), tab.is_past()), ("npm run dev", true));
     assert_eq!(tab.link_label(), "PowerShell", "linked terminals are not told commands");
+    title(&mut app, "");
+    let tab = app.active_tabs().expect("tabs").active();
+    assert_eq!(tab.title, tab.shell, "an empty title leaves the shell's name");
     app.active_tabs_mut().expect("tabs").active_mut().name = Some("server".to_owned());
     assert_eq!(label(&app), "server");
     assert!(!app.active_tabs().expect("tabs").active().is_past());

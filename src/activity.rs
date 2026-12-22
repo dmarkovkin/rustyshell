@@ -10,6 +10,9 @@ pub const ECHO: Duration = Duration::from_millis(250);
 /// Output this soon after a resize is the program drawing its screen again, not work.
 const REDRAW: Duration = Duration::from_millis(1000);
 
+/// A program that says it waits may still be drawing what it did; after this long it is not.
+const REST: Duration = Duration::from_millis(1000);
+
 const NEVER: u64 = 0;
 
 pub struct Activity {
@@ -20,6 +23,8 @@ pub struct Activity {
     last_output: AtomicU64,
     last_input: AtomicU64,
     last_resize: AtomicU64,
+    /// Since when the program says that it waits.
+    resting: AtomicU64,
 }
 
 impl Activity {
@@ -32,6 +37,7 @@ impl Activity {
             last_output: AtomicU64::new(NEVER),
             last_input: AtomicU64::new(NEVER),
             last_resize: AtomicU64::new(NEVER),
+            resting: AtomicU64::new(NEVER),
         }
     }
 
@@ -49,6 +55,22 @@ impl Activity {
         self.last_resize.store(self.now(), Ordering::Release);
     }
 
+    /// Notes whether the program says that it waits for the user.
+    pub fn rest(&self, resting: bool) {
+        if !resting {
+            self.resting.store(NEVER, Ordering::Release);
+        } else if self.resting.load(Ordering::Acquire) == NEVER {
+            self.resting.store(self.now(), Ordering::Release);
+        }
+    }
+
+    /// Whether the program has been waiting for a while, so what moves on its screen is only
+    /// decoration, such as the snow Claude Code lets fall.
+    pub fn rests(&self) -> bool {
+        let since = self.resting.load(Ordering::Acquire);
+        since != NEVER && self.now() - since >= REST.as_millis() as u64
+    }
+
     /// Whether output now answers what the user did: the echo of a key, or the screen drawn
     /// again for a new size.
     pub fn answers_the_user(&self) -> bool {
@@ -62,7 +84,7 @@ impl Activity {
 
     /// Records output and returns true when it starts a busy period.
     pub fn output(&self) -> bool {
-        if self.answers_the_user() {
+        if self.answers_the_user() || self.rests() {
             return false;
         }
         self.work_at(self.now())
@@ -125,6 +147,21 @@ mod tests {
         activity.resized();
         assert!(activity.answers_the_user());
         assert!(!activity.output());
+    }
+
+    #[test]
+    fn what_a_waiting_program_draws_is_not_work() {
+        let activity = activity();
+        activity.rest(true);
+        assert!(activity.output(), "the end of its answer comes along with the news that it waits");
+        activity.finish();
+        std::thread::sleep(REST);
+        activity.rest(true);
+        assert!(!activity.output(), "saying it again changes nothing");
+        assert!(activity.work(), "its background jobs still count");
+        activity.finish();
+        activity.rest(false);
+        assert!(activity.output());
     }
 
     #[test]

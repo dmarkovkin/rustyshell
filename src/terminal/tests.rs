@@ -490,3 +490,26 @@ fn a_command_prompt_tells_the_command_it_runs() {
 fn powershell_tells_the_command_it_runs() {
     a_command_is_told("powershell.exe", &["-NoLogo", "-NoProfile"], "ping -n 8 localhost", "PING -n 8 localhost");
 }
+
+#[test]
+fn what_moves_while_claude_code_waits_is_not_work() {
+    let snow = "for i in 1 2 3 4 5 6 7 8 9 10; do printf 'flake %s\\n' $i; sleep 0.3; done";
+    let busy_after = |title: &str| {
+        let (_terminal, mut events) = shell(&format!("printf '\\033]0;{title}\\007'; sleep 4; {snow}; sleep 5"));
+        let started = Instant::now();
+        let mut busy = false;
+        while started.elapsed() < Duration::from_secs(8) {
+            while let Ok(event) = events.try_recv() {
+                // The start of the shell counts on Windows, where the console draws its screen.
+                busy |= matches!(event, TerminalEvent::Activity { busy: true, .. }) && started.elapsed() > Duration::from_secs(3);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        busy
+    };
+    std::thread::scope(|scope| {
+        let working = scope.spawn(|| busy_after("\u{25d0} answer"));
+        assert!(!busy_after("\u{2733} answer"));
+        assert!(working.join().expect("the other terminal"));
+    });
+}

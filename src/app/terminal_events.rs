@@ -219,6 +219,10 @@ impl App {
                 tab.commands.typed(command);
                 let home = crate::sandbox::real_home();
                 tab.title = with_short_home(without_user(&title, here), home.as_deref().and_then(std::path::Path::to_str));
+                // Claude Code leaves an empty title behind.
+                if tab.title.trim().is_empty() {
+                    tab.title.clone_from(&tab.shell);
+                }
             }
             Event::ResetTitle => tab.title.clone_from(&tab.shell),
             event => tab.terminal.answer(event, colors),

@@ -80,7 +80,7 @@ impl Listener {
         let mut shown = lock(&self.shown);
         if self.visible.load(Ordering::Acquire) || self.activity.answers_the_user() {
             shown.seen = Some(screen.clone());
-        } else if shown.seen.as_ref().is_none_or(|seen| screen.adds_to(seen)) {
+        } else if !self.activity.rests() && shown.seen.as_ref().is_none_or(|seen| screen.adds_to(seen)) {
             self.unseen.store(true, Ordering::Release);
         }
         shown.latest = Some(screen.clone());
@@ -114,8 +114,18 @@ impl Listener {
     }
 }
 
+/// Whether a title says that Claude Code waits for the user. It puts another mark before its
+/// title while it works.
+fn says_it_waits(title: &str) -> bool {
+    title.starts_with("\u{2733} ")
+}
+
 impl Listener {
     fn tell_command(&self, command: Option<String>) {
+        if command.is_none() {
+            // Whatever said that it waits has ended, and may have left its title behind.
+            self.activity.rest(false);
+        }
         self.send(TerminalEvent::Command { id: self.id, command });
     }
 }
@@ -131,6 +141,11 @@ impl EventListener for Listener {
             if hidden || self.wakeup_pending.swap(true, Ordering::AcqRel) {
                 return;
             }
+        }
+        match &event {
+            Event::Title(title) => self.activity.rest(says_it_waits(title)),
+            Event::ResetTitle => self.activity.rest(false),
+            _ => {}
         }
         self.send(TerminalEvent::Emulator { id: self.id, event });
     }
