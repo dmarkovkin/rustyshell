@@ -113,6 +113,16 @@ fn settle(app: &mut App) {
     });
 }
 
+/// An application whose terminal has its final size before `script` prints `expected`. After a
+/// change of size Windows' console erases the screen and draws it anew, at any later moment.
+fn app_showing(script: &str, expected: &str) -> App {
+    let mut app = app(&format!("read -r go; {script}"));
+    settle(&mut app);
+    app.active_tabs().expect("tabs").active().terminal.input(b"\r".to_vec());
+    wait_for(&app, expected);
+    app
+}
+
 /// The screen row showing `needle`. Windows' console host may start output on the second row.
 fn row_of(app: &App, needle: &str) -> usize {
     app.active_tabs().expect("tabs").active().terminal.with_term(|term| {
@@ -260,9 +270,7 @@ fn zoom_changes_the_grid() {
 
 #[test]
 fn dragging_selects_text() {
-    let mut app = app("printf 'hello world\\n'; cat");
-    wait_for(&app, "world");
-    settle(&mut app);
+    let app = app_showing("printf 'hello world\\n'; cat", "world");
     let row = row_of(&app, "world");
     let messages = collect(&app, |ui| {
         ui.point_at(cell_center(0, row));
@@ -279,9 +287,7 @@ fn dragging_selects_text() {
 
 #[test]
 fn ctrl_click_opens_a_link() {
-    let mut app = app("printf 'see https://example.com/a\\n'; cat");
-    wait_for(&app, "example");
-    settle(&mut app);
+    let app = app_showing("printf 'see https://example.com/a\\n'; cat", "example");
     let row = row_of(&app, "example");
     let messages = collect(&app, |ui| {
         ui.point_at(cell_center(8, row));
@@ -298,9 +304,7 @@ fn ctrl_click_opens_a_link() {
 
 #[test]
 fn a_program_with_mouse_mode_receives_clicks() {
-    let mut app = app("printf '\\033[?1000h\\033[?1006hready\\n'; cat");
-    wait_for(&app, "ready");
-    settle(&mut app);
+    let app = app_showing("printf '\\033[?1000h\\033[?1006hready\\n'; cat", "ready");
     let messages = collect(&app, |ui| {
         ui.point_at(cell_center(2, 1));
         ui.simulate([press(Button::Left)]);
@@ -314,9 +318,7 @@ fn a_program_with_mouse_mode_receives_clicks() {
 
 #[test]
 fn shift_keeps_the_mouse_for_selection_in_mouse_mode() {
-    let mut app = app("printf '\\033[?1000h\\033[?1006hhello\\n'; cat");
-    wait_for(&app, "hello");
-    settle(&mut app);
+    let app = app_showing("printf '\\033[?1000h\\033[?1006hhello\\n'; cat", "hello");
     let row = row_of(&app, "hello");
     collect(&app, |ui| {
         ui.point_at(cell_center(0, row));
@@ -332,9 +334,7 @@ fn shift_keeps_the_mouse_for_selection_in_mouse_mode() {
 
 #[test]
 fn the_wheel_scrolls_history() {
-    let mut app = app("seq 1 200; cat");
-    wait_for(&app, "200");
-    settle(&mut app);
+    let app = app_showing("seq 1 200; cat", "200");
     let messages = collect(&app, |ui| {
         ui.point_at(cell_center(2, 2));
         ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {

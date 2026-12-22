@@ -171,9 +171,7 @@ fn a_key_folder_of_the_user_s_offers_its_keys_and_is_remembered() {
 #[test]
 fn ctrl_click_on_a_printed_path_asks_to_open_it() {
     use crate::terminal::paths::PrintedPath;
-    let mut app = app("printf 'error at src/main.rs:12:4\\n'; cat");
-    wait_for(&app, "main.rs");
-    settle(&mut app);
+    let app = app_showing("printf 'error at src/main.rs:12:4\\n'; cat", "main.rs");
     let row = row_of(&app, "main.rs");
     let messages = collect(&app, |ui| {
         ui.point_at(cell_center(12, row));
