@@ -98,7 +98,8 @@ fn the_top_bar_opens_a_terminal_with_the_default_shell_or_another() {
     });
     assert_eq!((count(&app), app.shell_menu.is_none()), (3, true));
     let program = std::path::PathBuf::from(&other.command.as_ref().expect("command").program);
-    assert_eq!(app.active_tabs().expect("tabs").active().shell, program.file_stem().expect("name").to_string_lossy());
+    let name = super::super::tab_name::shell_name(&program.file_stem().expect("name").to_string_lossy());
+    assert_eq!(app.active_tabs().expect("tabs").active().shell, name);
 }
 
 #[test]

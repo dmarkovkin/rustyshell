@@ -151,6 +151,7 @@ mod tests {
         assert_eq!(read(r"Администратор: C:\WINDOWS\system32\cmd.exe - .\build.cmd  one"), pair("cmd", "build one"));
         assert_eq!(read(r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe"), pair("PowerShell", ""));
         assert_eq!(read(r"C:\Program Files\Git\bin\bash.exe"), pair("bash", ""));
+        assert_eq!(read(r"C:\Program Files\PowerShell\7\pwsh.exe"), pair("PowerShell", ""));
         assert_eq!(read("Administrator:  my work"), pair("my work", ""));
         assert_eq!(read("UCRT64:/c/work/app"), pair(r"C:\work\app", ""));
         assert_eq!(read("MINGW64:/c"), pair(r"C:\", ""));
