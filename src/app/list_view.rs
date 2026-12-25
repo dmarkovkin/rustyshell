@@ -101,7 +101,10 @@ impl State {
 
     fn row_at(&self, bounds: Rectangle, cursor: mouse::Cursor, count: usize) -> Option<usize> {
         let at = cursor.position_over(bounds)?.y - bounds.y - PADDING;
-        let row = self.offset + (at >= 0.0).then(|| (at / ROW_HEIGHT) as usize)?;
+        if at < 0.0 {
+            return None;
+        }
+        let row = self.offset + (at / ROW_HEIGHT) as usize;
         (row < count).then_some(row)
     }
 

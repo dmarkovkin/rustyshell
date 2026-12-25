@@ -497,11 +497,18 @@ fn what_moves_while_claude_code_waits_is_not_work() {
     let busy_after = |title: &str| {
         let (_terminal, mut events) = shell(&format!("printf '\\033]0;{title}\\007'; sleep 4; {snow}; sleep 5"));
         let started = Instant::now();
+        // The start of the shell counts on Windows, where the console draws its screen, and takes
+        // its time on a busy computer. So the time runs from the title, which comes before the snow.
+        let mut titled: Option<Instant> = None;
         let mut busy = false;
-        while started.elapsed() < Duration::from_secs(8) {
+        while titled.is_none_or(|titled| titled.elapsed() < Duration::from_secs(8)) {
+            assert!(titled.is_some() || started.elapsed() < Duration::from_secs(20), "the title never came");
             while let Ok(event) = events.try_recv() {
-                // The start of the shell counts on Windows, where the console draws its screen.
-                busy |= matches!(event, TerminalEvent::Activity { busy: true, .. }) && started.elapsed() > Duration::from_secs(3);
+                match event {
+                    TerminalEvent::Emulator { event: Event::Title(told), .. } if told == title => titled = Some(Instant::now()),
+                    TerminalEvent::Activity { busy: true, .. } => busy |= titled.is_some_and(|titled| titled.elapsed() > Duration::from_secs(3)),
+                    _ => {}
+                }
             }
             std::thread::sleep(Duration::from_millis(20));
         }
