@@ -378,14 +378,6 @@ pub fn tip<'a>(hint: iced::widget::Text<'a>) -> Element<'a, Message> {
     container(hint.size(SMALL_TEXT_SIZE).color(TEXT)).padding([4, 8]).style(style::card(PANEL, SURFACE)).into()
 }
 
-/// A toolbar button with a number beside its icon, while there is something to count. It is
-/// found by its `name`, as the hint tells the number too.
-pub fn tool_counted<'a>(kind: Icon, name: &'a str, hint: String, count: usize, message: Message) -> Element<'a, Message> {
-    let number = (count > 0).then(|| text(count).size(SMALL_TEXT_SIZE).color(TEXT));
-    let content = iced::widget::row![icon(kind, SIZE, MUTED)].push(number).spacing(4).align_y(iced::Alignment::Center);
-    named_tool(content.height(SIZE).into(), text(hint), tool_id(name), message, false)
-}
-
 fn tool_with<'a>(kind: Icon, hint: iced::widget::Text<'a>, id: Id, message: Message, on: bool) -> Element<'a, Message> {
     named_tool(icon(kind, SIZE, if on { ACCENT } else { MUTED }), hint, id, message, on)
 }

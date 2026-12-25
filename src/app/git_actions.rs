@@ -259,8 +259,19 @@ impl App {
         self.git_tab(git::PULL, &[], Vec::new());
     }
 
-    pub(super) fn push(&mut self) {
+    /// What was pushed cannot be taken back, so the user is asked first.
+    pub(super) fn ask_to_push(&mut self) {
         self.close_forms();
+        self.push_question = self.active_workspace().map(|workspace| workspace.record.id);
+    }
+
+    /// Pushes the branch the user was asked about.
+    pub(super) fn push(&mut self) {
+        let asked = self.push_question;
+        self.close_forms();
+        if asked.is_none() || asked != self.active_workspace().map(|workspace| workspace.record.id) {
+            return;
+        }
         self.git_tab(git::PUSH, &[], Vec::new());
     }
 

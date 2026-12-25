@@ -1036,34 +1036,81 @@ fn the_git_view_shows_actions_for_a_repository() {
     app.workspaces[0].git = crate::git::parse_status("# branch.head trunk\n");
     let _ = app.update(Message::SetPanelMode(super::super::file_panel::PanelMode::Git));
     let mut view = ui(&app);
-    assert!(view.find(tool_id("Pull")).is_ok());
     assert!(view.find(tool_id("Commit")).is_ok());
-    assert!(view.find(tool_id("Push")).is_ok());
-    assert!(view.find(tool_id("Branches: switch or create")).is_ok());
     assert!(view.find(tool_id("SSH keys of the sandbox")).is_err(), "full access uses the real keys");
 }
 
 #[test]
-fn the_buttons_for_commits_lie_on_top_with_the_number_to_push() {
+fn the_top_bar_has_the_repository_s_buttons_whatever_the_panel_shows() {
+    use super::super::file_panel::PanelMode;
+    use super::super::top_bar::{BRANCHES, OPEN_TERMINAL, PULL, PUSH};
     let mut app = with_repository(Isolation::Full);
+    app.workspaces[0].git = crate::git::parse_status("# branch.head trunk\n# branch.upstream origin/trunk\n# branch.ab +17 -4\n");
+    let check = |app: &App| {
+        let mut view = ui(app);
+        let mut left = |name: &'static str| view.find(tool_id(name)).expect(name).bounds().x;
+        let places = [left(OPEN_TERMINAL), left(BRANCHES), left(PULL), left(PUSH)];
+        assert!(places.is_sorted(), "{places:?}");
+        assert!(view.find("17").is_ok() && view.find("4").is_ok(), "the commits to push and to pull");
+        places
+    };
+    let closed = check(&app);
     let _ = app.update(Message::ToggleFiles);
-    app.workspaces[0].git = crate::git::parse_status("# branch.head trunk\n# branch.ab +17 -0\n");
-    let _ = app.update(Message::SetPanelMode(super::super::file_panel::PanelMode::Git));
-    for (width, beside) in [(440.0, true), (300.0, false)] {
-        app.files_width = width;
-        let mut view = ui(&app);
-        assert!(view.find("17").is_ok(), "the commits to push");
-        let views = view.find("History").expect("views").bounds();
-        let branches = view.find(tool_id("Branches: switch or create")).expect("branches").bounds();
-        let push = view.find(tool_id("Push")).expect("push").bounds();
-        let refresh = view.find(tool_id("Refresh")).expect("refresh").bounds();
-        if beside {
-            assert!(branches.x > views.x + views.width, "{views:?} {branches:?}");
-            assert!(refresh.x - (push.x + push.width) > 16.0, "apart from the panel's own buttons: {push:?} {refresh:?}");
-        } else {
-            assert!(branches.y > views.y + views.height, "a narrow panel has them on a line of their own");
-        }
+    for mode in [PanelMode::Files, PanelMode::Git] {
+        let _ = app.update(Message::SetPanelMode(mode));
+        assert_eq!(check(&app), closed, "they stay where they are");
     }
+    // An offline workspace has no network to pull over.
+    app.workspaces[0].record.isolation = Isolation::Offline;
+    let mut view = ui(&app);
+    assert!(view.find(tool_id(BRANCHES)).is_ok());
+    assert!(view.find(tool_id(PULL)).is_err() && view.find(tool_id(PUSH)).is_err());
+}
+
+#[test]
+fn a_narrow_window_keeps_the_buttons_and_drops_words() {
+    use super::super::top_bar::{BRANCHES, OPEN_TERMINAL, PUSH};
+    use super::super::window_frame::CLOSE_WINDOW;
+    let mut app = with_repository(Isolation::Full);
+    app.own_frame = Some(true);
+    app.workspaces[0].git = crate::git::parse_status("# branch.head a-long-name-of-a-branch\n# branch.upstream origin/x\n# branch.ab +12 -34\n1 .M N... a\n");
+    for width in (690..1200).step_by(10) {
+        let width = width as f32;
+        let mut view: Simulator<'_, Message, Theme, Renderer> = Simulator::with_size(iced::Settings::default(), (width, 600.0), app.view());
+        for id in [tool_id(OPEN_TERMINAL), tool_id(BRANCHES), tool_id(PUSH), iced::widget::Id::new(CLOSE_WINDOW)] {
+            let bounds = view.find(id.clone()).expect("a button").bounds();
+            assert!(bounds.x > SIDEBAR_WIDTH && bounds.width > 20.0 && bounds.x + bounds.width <= width, "{width}: {id:?} {bounds:?}");
+        }
+        assert_eq!(view.find("Full").is_ok(), width >= SIDEBAR_WIDTH + 730.0, "{width}: the level's word");
+    }
+}
+
+#[test]
+fn a_push_is_asked_about_first() {
+    let mut app = with_repository(Isolation::Full);
+    app.workspaces[0].git = crate::git::parse_status("# branch.head trunk\n# branch.upstream origin/trunk\n# branch.ab +2 -1\n1 .M N... a\n");
+    let tabs = |app: &App| app.active_tabs().expect("tabs").iter().count();
+    let before = tabs(&app);
+    apply(&mut app, |ui| {
+        ui.click(tool_id("Push")).expect("the button in the top bar");
+    });
+    assert!(!app.keyboard_is_free(), "the question owns the keyboard");
+    let mut view = ui(&app);
+    assert!(view.find("Push trunk?").is_ok());
+    assert!(view.find("2 commits go to origin/trunk.").is_ok());
+    assert!(view.find("1 changed file is not committed and stays here.").is_ok());
+    drop(view);
+    apply(&mut app, |ui| {
+        ui.click("Cancel").expect("cancel button");
+    });
+    assert_eq!((app.push_question, tabs(&app)), (None, before), "nothing ran");
+    let _ = app.update(Message::ConfirmPush);
+    assert_eq!(tabs(&app), before, "nothing was asked");
+    let _ = app.update(Message::GitPush);
+    apply(&mut app, |ui| {
+        ui.click("Push").expect("the button that agrees");
+    });
+    assert_eq!((app.push_question, tabs(&app)), (None, before + 1));
 }
 
 /// Runs git in `root` and gives its output.
@@ -1091,6 +1138,7 @@ fn push_sends_a_new_branch_to_origin_and_tracks_it() {
     git_in(&root, &["remote", "add", "origin", &remote.display().to_string()]);
     let before = app.active_tabs().expect("tabs").iter().count();
     let _ = app.update(Message::GitPush);
+    let _ = app.update(Message::Enter { run: false });
     assert_eq!(app.active_tabs().expect("tabs").iter().count(), before + 1);
     let head = git_in(&root, &["rev-parse", "HEAD"]);
     wait_until("the push", || {

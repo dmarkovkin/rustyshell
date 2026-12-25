@@ -94,7 +94,9 @@ pub enum Message {
     ChangeClicked(usize),
     DiffLoaded { workspace: u64, request: u64, diff: Result<Arc<Vec<crate::preview::Line>>, String> },
     GitPull,
+    /// Asks before it pushes.
     GitPush,
+    ConfirmPush,
     OpenBranches,
     BranchesLoaded { workspace: u64, branches: Result<Vec<crate::git::Branch>, String> },
     SwitchBranch(crate::git::Branch),

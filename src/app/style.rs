@@ -57,6 +57,7 @@ const CLOSE_HOVER: Shade = Shade::new(0xa03a40, 0xa03a40, 0xc42b35);
 /// The filled button that ends something, under the cursor.
 const ERROR_HOVER: Shade = Shade::new(0xf5a4a8, 0xf4a0a7, 0xc43e46);
 /// The filled button under the cursor.
+const ACCENT_SOFT_HOVER: Shade = Shade::new(0x2c4460, 0x37516b, 0xc7daf4);
 const ACCENT_HOVER: Shade = Shade::new(0x94c3f8, 0x8fc8f7, 0x2f6fd0);
 /// The notice of a waiting terminal under the cursor.
 const WAITING_HOVER: Shade = Shade::new(0x40331f, 0x483c2a, 0xf7ddb3);
@@ -158,6 +159,15 @@ pub fn raised(_: &Theme, status: button::Status) -> button::Style {
 pub fn raised_part(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let style = raised(theme, status);
+        button::Style { border: Border { radius, ..style.border }, ..style }
+    }
+}
+
+/// One of two such buttons that stand out a little from the others beside them.
+pub fn soft_part(radius: Radius) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let style = flat(if hovered { ACCENT_SOFT_HOVER } else { ACCENT_SOFT }, BRIGHT);
         button::Style { border: Border { radius, ..style.border }, ..style }
     }
 }

@@ -22,6 +22,7 @@ const CHECKBOX_SIZE: f32 = 14.0;
 const FILES_HEIGHT: f32 = 220.0;
 /// The height of the key list before it scrolls.
 const KEYS_HEIGHT: f32 = 240.0;
+const PUSH_WIDTH: f32 = 460.0;
 const BRANCHES_WIDTH: f32 = 460.0;
 /// The height of the branch list before it scrolls.
 const BRANCHES_HEIGHT: f32 = 360.0;
@@ -32,6 +33,31 @@ pub fn new_branch_input_id() -> Id {
 
 pub fn commit_input_id() -> Id {
     Id::new("commit-message")
+}
+
+/// Asks before a push: what goes where, and what may stand in its way.
+pub fn push_question(workspace: &Workspace) -> Element<'_, Message> {
+    let line = |words: String| text(words).size(TEXT_SIZE).color(MUTED);
+    let status = workspace.git.as_ref();
+    let (branch, upstream) = status.map_or(("the branch", None), |status| (status.branch.as_str(), status.upstream.as_deref()));
+    let ahead = status.map_or(0, |status| status.ahead);
+    let what = match (upstream, ahead) {
+        (Some(upstream), 0) => format!("There is nothing new for {upstream}."),
+        (Some(upstream), 1) => format!("1 commit goes to {upstream}."),
+        (Some(upstream), ahead) => format!("{ahead} commits go to {upstream}."),
+        (None, _) => "The remote has no such branch yet. It will be made there.".to_owned(),
+    };
+    let left = status.map(|status| status.changed).filter(|changed| *changed > 0).map(|changed| match changed {
+        1 => line("1 changed file is not committed and stays here.".to_owned()),
+        changed => line(format!("{changed} changed files are not committed and stay here.")),
+    });
+    let behind = status.filter(|status| status.behind > 0).map(|status| {
+        let commits = if status.behind == 1 { "1 commit".to_owned() } else { format!("{} commits", status.behind) };
+        text(format!("The remote has {commits} you do not have: pull first, or git refuses.")).size(TEXT_SIZE).color(style::YELLOW)
+    });
+    let state = column![line(what)].push(left).push(behind).spacing(4);
+    let buttons = row![quiet("Cancel", Message::Escape), main("Push", Message::ConfirmPush)];
+    modal(parts(column![title(format!("Push {branch}?"), &workspace.record.name), state], footer(hint("Enter pushes, Escape cancels."), buttons)), PUSH_WIDTH)
 }
 
 pub struct CommitDialog {

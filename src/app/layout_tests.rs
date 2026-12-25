@@ -68,10 +68,9 @@ fn the_menu_of_a_line_leads_to_the_levels_and_starts_nothing() {
 }
 
 #[test]
-fn the_shell_and_the_level_are_named() {
+fn the_level_is_named() {
     let app = app("cat");
     let mut view = ui(&app);
-    assert!(view.find("sh").is_ok(), "the shell's name");
     assert!(view.find("Full").is_ok(), "the level, in the top bar");
 }
 

@@ -321,6 +321,11 @@ impl App {
                     self.confirm_level();
                 }
             }
+            Message::Enter { .. } if self.push_question.is_some() => {
+                if self.approvals.is_empty() {
+                    self.push();
+                }
+            }
             Message::Enter { run } => return self.command_message(CommandMessage::Submit { run }),
             Message::AskDesktop => return crate::background::task(crate::look::desktop_is_light, Message::DesktopLight),
             Message::DesktopLight(light) => self.desktop_is_light(light),
@@ -416,7 +421,8 @@ impl App {
                 }
             }
             Message::GitPull => self.pull(),
-            Message::GitPush => self.push(),
+            Message::GitPush => self.ask_to_push(),
+            Message::ConfirmPush => self.push(),
             Message::OpenBranches => return self.open_branches(),
             Message::BranchesLoaded { workspace, branches } => {
                 if let Some(dialog) = self.branch_dialog.as_mut().filter(|dialog| dialog.workspace == workspace) {

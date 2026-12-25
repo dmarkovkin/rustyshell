@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{Id, Row, button, center, column, container, image, row, text, text_input};
+use iced::widget::{Id, button, center, column, container, image, row, text, text_input};
 use iced::{Alignment, Element, Font, Length};
 
 use super::graph_view::{graph_view, scope_controls};
-use super::icons::{Icon, SMALL, icon, icon_button, tool, tool_counted, tool_id, tool_owned};
+use super::icons::{Icon, SMALL, icon, icon_button, tool, tool_id, tool_owned};
 use super::list_view::{ListView, PADDING, ROW_HEIGHT};
 use super::modal::choice;
 use super::popover::popover;
@@ -30,10 +30,6 @@ use crate::sandbox::Isolation;
 const BORDER: f32 = 1.0;
 const PREVIEW_FONT_SIZE: f32 = 13.0;
 const MENU_WIDTH: f32 = 200.0;
-/// How wide the panel is where its views and the repository's buttons fit on one line.
-const ROOM_FOR_TOOLS: f32 = 420.0;
-/// The space between the panel's views and the repository's buttons.
-const GIT_GAP: f32 = 8.0;
 /// A list of changes this short shows whole.
 const SHORT_LIST: usize = 6;
 pub const OPEN_EXTERNALLY: &str = "Open in its program";
@@ -277,26 +273,6 @@ fn files_body<'a>(panel: &'a FilePanel, state: PanelState<'a>, held: &Held) -> E
     body.push(container(preview(panel, state.font, state.scale, held)).height(Length::FillPortion(5))).into()
 }
 
-fn commits(verb: &str, count: usize) -> String {
-    match count {
-        0 => verb.to_owned(),
-        1 => format!("{verb} 1 commit"),
-        count => format!("{verb} {count} commits"),
-    }
-}
-
-/// What switches the branch and brings commits in and out, at the panel's top.
-fn git_tools<'a>(workspace: &Workspace, status: &GitStatus) -> Row<'a, Message> {
-    let mut tools = row![tool(Icon::Branch, "Branches: switch or create", Message::OpenBranches, false)];
-    // An offline workspace has no network to pull over.
-    if workspace.record.isolation != Isolation::Offline {
-        tools = tools
-            .push(tool_counted(Icon::Pull, "Pull", commits("Pull", status.behind), 0, Message::GitPull))
-            .push(tool_counted(Icon::Push, "Push", commits("Push", status.ahead), status.ahead, Message::GitPush));
-    }
-    tools
-}
-
 /// What finishes the work on the changes, below the views.
 fn git_actions<'a>(workspace: &Workspace, count: usize) -> Element<'a, Message> {
     let label = match count {
@@ -362,7 +338,6 @@ pub struct PanelState<'a> {
     pub programs: &'a [FolderProgram],
     pub font: Font,
     pub scale: f32,
-    pub width: f32,
     /// No dialog is open, so menus may drop.
     pub free: bool,
 }
@@ -384,14 +359,7 @@ pub fn file_panel<'a>(workspace: &'a Workspace, state: PanelState<'a>, held: &He
         tool(Icon::Refresh, "Refresh", Message::RefreshFiles, false),
         tool(Icon::Close, "Close  Ctrl+Shift+E", Message::ToggleFiles, false),
     ];
-    let git = workspace.git.as_ref().filter(|_| panel.mode == PanelMode::Git).map(|status| git_tools(workspace, status));
-    let space = iced::widget::space().width(Length::Fill);
-    // A narrow panel has the repository's buttons on a line of their own.
-    let header = match git {
-        Some(git) if state.width < ROOM_FOR_TOOLS => column![row![views, space, tools].align_y(Alignment::Center), git].spacing(4),
-        // Beside the views they belong to, apart from the buttons of the panel itself.
-        git => column![row![views].push(git).push(space).push(tools).spacing(GIT_GAP).align_y(Alignment::Center)],
-    };
+    let header = row![views, iced::widget::space().width(Length::Fill), tools].align_y(Alignment::Center);
     let body = match (panel.mode, &workspace.git) {
         (PanelMode::Files, _) => files_body(panel, state, held),
         (PanelMode::Git, None) => notice("Not a git repository."),

@@ -38,7 +38,7 @@ To open a specific program instead of your shell, use `rustyshell -e vim`.
 
 1. Click `+` next to **Workspaces** and choose a project folder.
 2. Choose an isolation level. `Sandbox` is selected by default where sandboxes are available.
-3. Open more terminals with Ctrl+Shift+T or the `+` in the top bar. The arrow beside it opens one with another shell. Then show the project's files with Ctrl+Shift+E.
+3. Open more terminals with Ctrl+Shift+T or the `+` at the left of the top bar. The arrow beside it opens one with another shell. Then show the project's files with Ctrl+Shift+E.
 
 Your workspaces and settings are saved between launches. Terminals keep running while you work in another workspace, and end when you quit.
 
@@ -97,7 +97,7 @@ The buttons below the tree open the selected folder in your file manager or code
 
 ## Git
 
-If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The file panel lists the **Changes** with their diffs and shows the **History** as a graph. The buttons at the top of the panel switch or create branches, pull, and push; the number beside the push button is how many commits wait to be pushed. The button at the bottom commits. A click on the branch in the top bar opens the branches too.
+If the workspace is a git repository, the sidebar shows its branch, the number of changed files, and how many commits it is ahead or behind. The file panel lists the **Changes** with their diffs and shows the **History** as a graph. The button at the bottom of the panel commits. The top bar always shows the branch, which you click to switch or create one, and the buttons for pull and push with the number of commits that wait. A push asks first, and tells how many commits go where.
 
 In the commit window you choose which files to include. Git commands run in a new terminal, so you can see their output and answer their prompts. They use the workspace's isolation level.
 

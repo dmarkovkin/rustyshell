@@ -76,6 +76,8 @@ pub fn graph_arguments(scope: Scope) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitStatus {
     pub branch: String,
+    /// The remote branch the counts compare with, such as `origin/main`, if there is one.
+    pub upstream: Option<String>,
     pub ahead: usize,
     pub behind: usize,
     /// Changed, added, deleted and untracked paths.
@@ -84,13 +86,17 @@ pub struct GitStatus {
 
 /// Reads `git status --porcelain=v2 --branch`.
 pub fn parse_status(output: &str) -> Option<GitStatus> {
-    let mut status = GitStatus { branch: String::new(), ahead: 0, behind: 0, changed: 0 };
+    let mut status = GitStatus { branch: String::new(), upstream: None, ahead: 0, behind: 0, changed: 0 };
     let mut found_head = false;
+    let mut counted = false;
     for line in output.lines() {
         if let Some(head) = line.strip_prefix("# branch.head ") {
             status.branch = head.to_owned();
             found_head = true;
+        } else if let Some(upstream) = line.strip_prefix("# branch.upstream ") {
+            status.upstream = Some(upstream.to_owned());
         } else if let Some(counts) = line.strip_prefix("# branch.ab ") {
+            counted = true;
             let mut parts = counts.split_whitespace();
             status.ahead = parts.next().and_then(|value| value.strip_prefix('+')?.parse().ok()).unwrap_or(0);
             status.behind = parts.next().and_then(|value| value.strip_prefix('-')?.parse().ok()).unwrap_or(0);
@@ -98,6 +104,8 @@ pub fn parse_status(output: &str) -> Option<GitStatus> {
             status.changed += 1;
         }
     }
+    // Without counts the remote has no such branch, or has it no more.
+    status.upstream = status.upstream.filter(|_| counted);
     found_head.then_some(status)
 }
 
@@ -345,7 +353,7 @@ mod tests {
     fn reads_branch_counts_and_changes() {
         let output = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -3\n1 .M N... a\n? new.txt\n";
         let status = parse_status(output).expect("status");
-        assert_eq!(status, GitStatus { branch: "main".to_owned(), ahead: 2, behind: 3, changed: 2 });
+        assert_eq!(status, GitStatus { branch: "main".to_owned(), upstream: Some("origin/main".to_owned()), ahead: 2, behind: 3, changed: 2 });
     }
 
     #[test]
@@ -357,6 +365,8 @@ mod tests {
     #[test]
     fn output_without_a_branch_is_not_a_repository() {
         assert_eq!(parse_status(""), None);
+        let gone = parse_status("# branch.head side\n# branch.upstream origin/side\n").expect("status");
+        assert_eq!(gone.upstream, None, "the remote has it no more");
     }
 
     #[test]

@@ -131,7 +131,9 @@ impl App {
         }
         // Input widgets swallow these keys, so listen before they do.
         let keys = iced::event::listen_with(|event, _, _| match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(key), modifiers, .. }) => match key {
+            Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(key), modifiers, repeat, .. }) => match key {
+                // Held down in one window, it must not agree to what the next one asks.
+                Named::Enter if repeat => None,
                 Named::Escape => Some(Message::Escape),
                 Named::Enter => Some(Message::Enter { run: modifiers.control() }),
                 Named::Tab => Some(Message::CompletePath),
