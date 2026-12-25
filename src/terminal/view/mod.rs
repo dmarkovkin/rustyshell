@@ -111,14 +111,20 @@ pub(crate) fn cell_size(font_size: f32, font: Font, scale: f32) -> Size {
     Size::new(to_pixels(measured.width / SAMPLE as f32), to_pixels(measured.height))
 }
 
-fn grid_size(bounds: Size, cell: Size) -> GridSize {
+/// How many cells fit, or nothing where no text does. Windows gives a minimized window no size at
+/// all, and a console made that small wraps its text to two columns and forgets the rest: a
+/// prompt came back as its last three letters.
+fn grid_size(bounds: Size, cell: Size) -> Option<GridSize> {
+    if bounds.width < 2.0 * (PADDING + cell.width) || bounds.height < 2.0 * PADDING + cell.height {
+        return None;
+    }
     let fit = |space: f32, unit: f32| ((space - 2.0 * PADDING) / unit).floor().clamp(2.0, 1000.0);
-    GridSize {
+    Some(GridSize {
         columns: fit(bounds.width, cell.width) as u16,
         lines: fit(bounds.height, cell.height) as u16,
         cell_width: cell.width.ceil() as u16,
         cell_height: cell.height as u16,
-    }
+    })
 }
 
 fn grid_origin(bounds: Rectangle) -> Point {
@@ -206,8 +212,9 @@ impl Widget<Action, Theme, Renderer> for TerminalView<'_> {
     ) {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
-        let grid = grid_size(bounds.size(), state.cell);
-        if self.terminal.size() != grid {
+        if let Some(grid) = grid_size(bounds.size(), state.cell)
+            && self.terminal.size() != grid
+        {
             shell.publish(Action::Resize(grid));
         }
         let origin = grid_origin(bounds);

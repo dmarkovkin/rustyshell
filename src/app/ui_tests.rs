@@ -345,6 +345,34 @@ fn the_wheel_scrolls_history() {
     assert!(scrolled, "{messages:?}");
 }
 
+/// Windows gives a minimized window no size.
+#[test]
+fn a_minimized_window_leaves_the_terminals_their_size() {
+    let mut app = app("cat");
+    settle(&mut app);
+    let size = app.active_tabs().expect("tabs").active().terminal.size();
+    for window in [(0.0, 0.0), (160.0, 28.0)] {
+        let mut view: Simulator<'_, Message, Theme, Renderer> = Simulator::with_size(iced::Settings::default(), window, app.view());
+        view.simulate([Event::Window(iced::window::Event::Unfocused), Event::Mouse(mouse::Event::CursorLeft)]);
+        let messages: Vec<Message> = view.into_messages().collect();
+        assert!(!messages.iter().any(|message| matches!(message, Message::View(Action::Resize(_)))), "{window:?}: {messages:?}");
+        messages.into_iter().for_each(|message| run(&mut app, message));
+    }
+    assert_eq!(app.active_tabs().expect("tabs").active().terminal.size(), size);
+}
+
+/// Arrows would take an agent through what was typed into it before.
+#[test]
+fn the_wheel_with_shift_sends_no_arrows_to_a_program_with_the_mouse() {
+    let app = app_showing("printf '\\033[?1049h\\033[?1000h\\033[?1006hready'; sleep 5", "ready");
+    let messages = collect(&app, |ui| {
+        ui.point_at(cell_center(2, 2));
+        let wheel = Event::Mouse(mouse::Event::WheelScrolled { delta: ScrollDelta::Lines { x: 0.0, y: 1.0 } });
+        ui.simulate([Event::Keyboard(iced::keyboard::Event::ModifiersChanged(Modifiers::SHIFT)), wheel]);
+    });
+    assert!(!messages.iter().any(|message| matches!(message, Message::View(Action::Send(_)))), "{messages:?}");
+}
+
 #[test]
 fn hidden_tabs_take_the_new_size_with_the_shown_one() {
     let mut app = app("cat");

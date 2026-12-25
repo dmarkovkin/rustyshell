@@ -218,8 +218,10 @@ impl State {
             for _ in 0..whole.unsigned_abs() {
                 self.report(shell, mode, button, Kind::Press, cell);
             }
-        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-            // Full-screen programs without mouse support expect arrow keys.
+        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) && !mode.intersects(TermMode::MOUSE_MODE) {
+            // Full-screen programs without mouse support expect arrow keys. One that asked for the
+            // mouse does not, and Shift only keeps the wheel from it: an agent would take the
+            // arrows for a walk through what was typed before.
             let arrow: &[u8] = if whole > 0 { b"\x1bOA" } else { b"\x1bOB" };
             shell.publish(Action::Send(arrow.repeat(whole.unsigned_abs() as usize)));
         } else {
