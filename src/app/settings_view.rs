@@ -17,7 +17,8 @@ use crate::shells::ShellCommand;
 use crate::terminal::palette::{self, ColorScheme};
 
 const WIDTH: f32 = 800.0;
-const HEIGHT: f32 = 500.0;
+/// The first page fits without scrolling, and the whole fits a new window.
+const HEIGHT: f32 = 590.0;
 const NAVIGATION_WIDTH: f32 = 176.0;
 const TILE_HEIGHT: f32 = 66.0;
 const CONTROL_WIDTH: f32 = 210.0;

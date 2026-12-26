@@ -2,15 +2,18 @@
 //! the cursor looks like, which the simulator does not tell.
 
 use iced::advanced::graphics::{Viewport, damage};
+use iced::advanced::widget::Id;
+use iced::advanced::widget::operation::{Operation, Scrollable};
 use iced::advanced::{clipboard, renderer};
 use iced::theme::Base;
-use iced::{Rectangle, Size, window};
+use iced::{Rectangle, Size, Vector, window};
 use iced_test::runtime::UserInterface;
 use iced_test::runtime::user_interface::{Cache, State};
 use iced_tiny_skia::Layer;
 
 use super::*;
 use crate::app::commands::CommandMessage;
+use crate::app::settings::SettingsMessage;
 use crate::app::shell_menu::{ShellItem, admin_id};
 use crate::shells::ShellCommand;
 
@@ -155,4 +158,30 @@ fn an_open_menu_shows_no_hint_of_its_button() {
     };
     let (with, without) = (below_the_bar(arrow), below_the_bar(Point::ORIGIN));
     assert_eq!(differences(&with, &without), 0);
+}
+
+/// Finds how high the things that scroll are, and what is in them.
+#[derive(Default)]
+struct Scrolled(Vec<(f32, f32)>);
+
+impl Operation for Scrolled {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(&mut self, _id: Option<&Id>, bounds: Rectangle, content: Rectangle, _translation: Vector, _state: &mut dyn Scrollable) {
+        self.0.push((bounds.height, content.height));
+    }
+}
+
+#[test]
+fn the_first_page_of_the_settings_needs_no_scrolling() {
+    let mut app = app("cat");
+    let _ = app.update(Message::Settings(SettingsMessage::Open));
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(app.view(), SIZE, Cache::default(), &mut renderer);
+    let mut found = Scrolled::default();
+    ui.operate(&renderer, &mut found);
+    let (room, page) = found.0.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).expect("the page");
+    assert!(page <= room, "{page} in {room}");
 }
