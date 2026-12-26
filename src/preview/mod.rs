@@ -105,6 +105,8 @@ fn clean(text: &str) -> String {
 }
 
 pub const TEXT_COLOR: Shade = crate::look::INK;
+/// The names of folders in a tree.
+pub const FOLDER_COLOR: Shade = Shade::new(0x61afef, 0x61afef, 0x1f5fbf);
 pub const MUTED_COLOR: Shade = Shade::new(0x888f9c, 0x969dab, 0x5f6773);
 
 pub const fn colored(color: Shade) -> Ink {

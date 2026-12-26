@@ -214,13 +214,13 @@ fn a_late_result_cannot_replace_a_newer_file() {
     use crate::preview::load::Content;
     let mut app = with_project();
     let _ = app.update(Message::ToggleFiles);
-    app.workspaces[0].files.as_mut().expect("panel").request = 2;
+    app.workspaces[0].files.as_mut().expect("panel").viewer.request = 2;
     let stale = Content::Notice("old".to_owned());
     let _ = app.update(Message::FileLoaded { workspace: 1, request: 1, content: stale });
-    assert!(app.workspaces[0].files.as_ref().expect("panel").content.is_none());
+    assert!(app.workspaces[0].files.as_ref().expect("panel").viewer.content.is_none());
     let fresh = Content::Notice("new".to_owned());
     let _ = app.update(Message::FileLoaded { workspace: 1, request: 2, content: fresh });
-    assert!(app.workspaces[0].files.as_ref().expect("panel").content.is_some());
+    assert!(app.workspaces[0].files.as_ref().expect("panel").viewer.content.is_some());
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn clicking_a_tree_row_starts_a_load() {
     let _ = app.update(Message::ToggleFiles);
     let _ = app.update(Message::FileClicked(0));
     let panel = app.workspaces[0].files.as_ref().expect("panel");
-    assert_eq!(panel.request, 1);
+    assert_eq!(panel.viewer.request, 1);
     assert!(panel.tree.selected().is_some_and(|path| path.ends_with("note.md")));
 }
 
@@ -531,13 +531,13 @@ fn with_text_file(text: &str) -> App {
     let lines: Vec<crate::preview::Line> =
         text.lines().map(|line| crate::preview::Line::plain(line, crate::preview::PLAIN)).collect();
     let panel = app.workspaces[0].files.as_mut().expect("panel");
-    panel.content = Some(crate::preview::load::Content::Text(std::sync::Arc::new(lines)));
+    panel.viewer.content = Some(crate::preview::load::Content::Text(std::sync::Arc::new(lines)));
     app
 }
 
 fn search_state(app: &App) -> &super::super::file_panel::Search {
     let panel = app.workspaces[0].files.as_ref().expect("panel");
-    panel.search.as_ref().expect("search")
+    panel.viewer.search.as_ref().expect("search")
 }
 
 #[test]
@@ -569,7 +569,7 @@ fn the_search_shortcut_opens_the_bar() {
     let mut app = with_text_file("one");
     let shortcut = crate::terminal::input::Shortcut::Search;
     let _ = app.update(Message::View(Action::Shortcut(shortcut)));
-    assert!(app.workspaces[0].files.as_ref().expect("panel").search.is_some());
+    assert!(app.workspaces[0].files.as_ref().expect("panel").viewer.search.is_some());
 }
 
 #[test]
@@ -585,7 +585,7 @@ fn opening_another_file_ends_the_search() {
     let mut app = with_text_file("one");
     let _ = app.update(Message::ToggleSearch);
     let _ = app.update(Message::FileClicked(0));
-    assert!(app.workspaces[0].files.as_ref().expect("panel").search.is_none());
+    assert!(app.workspaces[0].files.as_ref().expect("panel").viewer.search.is_none());
 }
 
 #[test]
@@ -593,7 +593,7 @@ fn images_and_notices_have_no_search() {
     let mut app = with_project();
     let _ = app.update(Message::ToggleFiles);
     let _ = app.update(Message::ToggleSearch);
-    assert!(app.workspaces[0].files.as_ref().expect("panel").search.is_none());
+    assert!(app.workspaces[0].files.as_ref().expect("panel").viewer.search.is_none());
 }
 
 #[test]
@@ -682,7 +682,7 @@ fn bookmarks_survive_a_restart_without_connecting() {
 }
 
 #[test]
-fn a_bookmark_has_no_file_panel() {
+fn a_bookmark_has_no_panel_of_local_files() {
     let mut app = with_workspaces(&["one"]);
     add_bookmark(&mut app, "me@127.0.0.1:1");
     let _ = app.update(Message::ToggleFiles);
@@ -1391,7 +1391,7 @@ fn a_printed_path_opens_in_the_panel_at_its_line() {
     assert!(app.files_open);
     let panel = app.workspaces[0].files.as_ref().expect("panel");
     assert!(panel.tree.selected().is_some_and(|path| path.ends_with("note.md")));
-    assert_eq!(panel.jump.map(|(_, line)| line), Some(2), "lines count from 1 in tools, from 0 here");
+    assert_eq!(panel.viewer.jump.map(|(_, line)| line), Some(2), "lines count from 1 in tools, from 0 here");
     assert!(app.notice.is_none());
 
     let outside = PrintedPath { path: "../../etc/hosts".to_owned(), line: None };

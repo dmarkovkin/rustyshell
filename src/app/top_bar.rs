@@ -11,6 +11,7 @@ use super::icons::{Icon, SMALL, icon, tip, tool, tool_id};
 use super::level_menu::{Place, Popup};
 use super::marks::{self, mark};
 use super::popover::popover;
+use super::ports_view::PortsMessage;
 use super::shell_menu::{ShellItem, shell_menu};
 use super::tile_view::Tile;
 use super::style::{self, ACCENT, BRIGHT, CHANGED, ERROR, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE, level_color};
@@ -46,6 +47,9 @@ pub const PULL: &str = "Pull";
 pub const PUSH: &str = "Push";
 pub const ENVIRONMENT: &str = "Environment";
 pub const FILES: &str = "Files and git  Ctrl+Shift+E";
+pub const REMOTE_FILES: &str = "Files on the server  Ctrl+Shift+E";
+pub const PORTS: &str = "Forwarded ports";
+pub const RECONNECT: &str = "Reconnect";
 
 /// What the bar shows.
 #[derive(Clone, Copy)]
@@ -83,8 +87,9 @@ fn title<'a>(state: BarState<'a>, narrow: bool) -> Element<'a, Message> {
         // The bar may be too short for the reason, which then shows whole on hover.
         let full = container(text(notice).size(SMALL_TEXT_SIZE).color(ERROR)).max_width(NOTICE_WIDTH).padding([6, 10]).style(style::card(style::PANEL, style::SURFACE));
         line = line.push(tooltip(plain_text(notice, SMALL_TEXT_SIZE, ERROR), full, tooltip::Position::Bottom).gap(6));
-    } else if let Some(code) = tab.and_then(|tab| tab.failed) {
-        line = line.push(plain_text(format!("ssh failed (exit code {code})"), SMALL_TEXT_SIZE, ERROR));
+    } else if let Some((tab, code)) = tab.and_then(|tab| Some((tab, tab.failed?))) {
+        let program = if tab.adds_key { "ssh-add" } else { "ssh" };
+        line = line.push(plain_text(format!("{program} failed (exit code {code})"), SMALL_TEXT_SIZE, ERROR));
     }
     container(line).clip(true).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center).into()
 }
@@ -105,6 +110,12 @@ fn new_terminal<'a>(workspace: &Workspace, shells: Option<&'a [ShellItem]>) -> E
         parts = parts.push(part(Icon::Down, 10.0, MUTED, [6, 7], Radius::default().right(round), SHELLS, Message::ToggleShellMenu));
     }
     popover(parts.into(), shells.map(shell_menu))
+}
+
+/// Connects again where `ssh` ended with an error.
+fn reconnect<'a>(terminal: crate::terminal::TerminalId) -> Element<'a, Message> {
+    let content = row![icon(Icon::Refresh, SMALL, ACCENT), plain_text(RECONNECT, SMALL_TEXT_SIZE, style::TEXT)].spacing(6).align_y(Alignment::Center);
+    button(content).padding([5, 9]).style(style::raised).on_press(Message::Reconnect(terminal)).into()
 }
 
 /// The workspace's level. A local one opens the menu that changes it.
@@ -186,6 +197,8 @@ fn content<'a>(state: BarState<'a>, width: f32) -> Element<'a, Message> {
         line = line.push(new_terminal(workspace, state.shells)).push(style::separator());
     }
     line = line.push(title);
+    let failed = state.workspace.and_then(|workspace| workspace.tabs.as_ref()).map(Tabs::active).filter(|tab| tab.lost());
+    line = line.push(failed.map(|tab| reconnect(tab.id)));
     if let Some(workspace) = state.workspace {
         line = line.push(workspace.git.as_ref().map(|status| repository(workspace, status, width)));
         if width >= ROOM_FOR_LEVEL {
@@ -198,7 +211,13 @@ fn content<'a>(state: BarState<'a>, width: f32) -> Element<'a, Message> {
             tools = tools.push(tool(Icon::Search, SEARCH, Message::Commands(CommandMessage::Open), false));
         }
         // A bookmark's terminal runs elsewhere, so local variables and files do not apply.
-        if workspace.record.ssh.is_none() && workspace.tabs.is_some() {
+        if let Some(bookmark) = &workspace.record.ssh {
+            if all {
+                let open = bookmark.forwards.iter().any(|forward| workspace.carries(forward));
+                tools = tools.push(tool(Icon::Ports, PORTS, Message::Ports(PortsMessage::Open(workspace.record.id)), open));
+            }
+            tools = tools.push(tool(Icon::Panel, REMOTE_FILES, Message::ToggleFiles, state.files_open));
+        } else if workspace.tabs.is_some() {
             if all {
                 tools = tools.push(tool(Icon::Sliders, ENVIRONMENT, Message::OpenEnvDialog, false));
             }

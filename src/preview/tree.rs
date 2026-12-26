@@ -6,12 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 
-use super::{Line, ListRow, PLAIN, RowMark, colored};
-use crate::look::Shade;
+use super::{FOLDER_COLOR, Line, ListRow, PLAIN, RowMark, colored};
 
 /// Keeps a huge folder from stalling the window.
 const MAX_ENTRIES_PER_FOLDER: usize = 2000;
-const FOLDER_COLOR: Shade = Shade::new(0x61afef, 0x61afef, 0x1f5fbf);
 
 #[derive(Clone)]
 struct Row {

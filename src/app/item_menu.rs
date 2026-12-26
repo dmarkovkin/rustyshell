@@ -8,6 +8,7 @@ use super::groups::{GroupMessage, ItemMenu};
 use super::icons::{Icon, SMALL, icon};
 use super::level_menu::Place;
 use super::modal::field;
+use super::ports_view::PortsMessage;
 use super::rename::{RenameMessage, RenameTarget};
 use super::style::{self, ACCENT, FAINT, MUTED, SMALL_TEXT_SIZE, TEXT_SIZE, isolation_color};
 use super::tile_view::{self, Tile};
@@ -25,6 +26,9 @@ pub const NEW: &str = "New group…";
 pub const NO_GROUP: &str = "No group";
 pub const LEVEL: &str = "Isolation level";
 pub const RENAME: &str = "Rename";
+pub const PORTS: &str = "Forwarded ports…";
+/// The most forwarded ports a menu lists.
+const MOST_PORTS: usize = 6;
 pub const REMOVE_GROUP: &str = "Remove group";
 
 fn send(message: GroupMessage) -> Message {
@@ -88,6 +92,17 @@ fn workspace_menu<'a>(workspace: &'a Workspace, groups: &'a [WorkspaceGroup]) ->
         items = items
             .push(line((Icon::Folder, MUTED), MOVE, Some(leads(group)), Some(send(GroupMessage::Menu(ItemMenu::GroupsFor(id))))))
             .push(line(shield, LEVEL, Some(leads(record.isolation.label())), Some(Message::ToggleLevelMenu(id, Place::Sidebar))));
+    }
+    if let Some(bookmark) = &record.ssh {
+        items = items.push(line((Icon::Ports, MUTED), PORTS, None, Some(Message::Ports(PortsMessage::Open(id)))));
+        // Those that are open now lead to a browser from here too.
+        for forward in bookmark.forwards.iter().filter(|forward| workspace.carries(forward)).take(MOST_PORTS) {
+            if let Some(address) = forward.address() {
+                let label = text(format!("Open {}", forward.listens())).size(TEXT_SIZE).wrapping(text::Wrapping::None);
+                let content = row![icon(Icon::External, SMALL, MUTED), container(label).clip(true).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+                items = items.push(button(content).padding([6, 10]).width(Length::Fill).style(style::item(false)).on_press(Message::Ports(PortsMessage::Browse(address))));
+            }
+        }
     }
     menu(items)
 }

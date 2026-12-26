@@ -103,7 +103,7 @@ impl App {
             WindowMessage::Maximized(maximized) => self.window.maximized = maximized,
             WindowMessage::CloseRequested => {
                 // Asked twice, the user means it.
-                if self.window.confirming_close || self.open_terminals().0 == 0 {
+                if self.window.confirming_close || (self.open_terminals().0 == 0 && !self.copying()) {
                     return self.quit();
                 }
                 self.close_forms();
@@ -198,9 +198,11 @@ pub fn open_words(open: usize, working: usize) -> String {
 }
 
 /// Asks before the window closes with terminals open, as closing ends what runs in them.
-pub fn close_dialog<'a>(open: usize, working: usize) -> Element<'a, Message> {
+pub fn close_dialog<'a>(open: usize, working: usize, copying: bool) -> Element<'a, Message> {
     let words = |words| text(words).size(TEXT_SIZE).color(MUTED);
-    let state = column![words(open_words(open, working)), words("Closing ends the programs that run in them.".to_owned())].spacing(4);
+    let terminals = (open > 0).then(|| column![words(open_words(open, working)), words("Closing ends the programs that run in them.".to_owned())].spacing(4));
+    let files = copying.then(|| words("Files are being copied. Closing leaves them incomplete.".to_owned()));
+    let state = column![].push(terminals).push(files).spacing(4);
     let buttons = row![quiet("Cancel", Message::Escape), main_with_care("Close", send(WindowMessage::ConfirmClose))];
     modal(parts(column![title(format!("Close {APP_NAME}?"), ""), state], footer(hint("Enter closes, Escape keeps the window."), buttons)), DIALOG_WIDTH)
 }

@@ -124,6 +124,12 @@ pub enum Message {
     /// The access window of a workspace's sandbox.
     Access(AccessMessage),
     Rename(RenameMessage),
+    /// The files on a bookmark's server.
+    Remote(super::remote::RemoteMessage),
+    /// The ports a bookmark forwards.
+    Ports(super::ports_view::PortsMessage),
+    /// Connects a terminal again whose `ssh` failed or lost its server.
+    Reconnect(TerminalId),
     /// What the terminals' Claude Codes report now.
     Usage(crate::usage::Report),
     /// Time to show how long terminals have been working or waiting.

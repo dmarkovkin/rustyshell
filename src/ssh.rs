@@ -1,9 +1,24 @@
 //! SSH bookmarks. The system's `ssh` does the connecting and asks for any password itself,
-//! so this program neither speaks the protocol nor sees a credential.
+//! so this program neither speaks its protocol nor sees a credential.
+//!
+//! On Unix a terminal's `ssh` also offers its connection at a socket. The file panel and new
+//! ports go over it, so nobody signs in twice. Whoever reaches such a socket can run programs on
+//! the server, so it lies in the settings folder, which no sandbox sees.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::ports::Forward;
+use crate::sftp::channel::Opening;
+use crate::ssh_config::SshConfig;
+
+/// The longest path of a socket `ssh` can open: the system takes 104 bytes at least, and `ssh`
+/// adds 17 of its own while it makes one.
+const MAX_SOCKET: usize = 86;
+/// How many seconds of silence make `ssh` ask the server whether it is still there. After three
+/// questions without an answer the connection is given up, and the user can connect again.
+const ALIVE: u32 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshBookmark {
@@ -14,9 +29,49 @@ pub struct SshBookmark {
     /// A private key to sign in with. Without one, `ssh` tries its standard names and agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<PathBuf>,
+    /// The ports its terminals forward.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<Forward>,
 }
 
-fn valid_destination(destination: &str) -> bool {
+/// What a terminal's `ssh` does besides connecting.
+#[derive(Debug, Default)]
+pub struct Extras {
+    /// Where it offers its connection to others.
+    pub socket: Option<PathBuf>,
+    pub forwards: Vec<Forward>,
+    /// Whether it watches that the server is still there.
+    pub watch: bool,
+}
+
+impl Extras {
+    /// What suits the user's own settings, which come first: whoever set up shared connections
+    /// or the watching of them keeps their ways.
+    pub fn suiting(config: &SshConfig, socket: PathBuf, forwards: Vec<Forward>) -> Self {
+        Self {
+            socket: (shares_connections() && !config.mentions("control") && fits_socket(&socket)).then_some(socket),
+            forwards,
+            watch: !config.mentions("serveralive"),
+        }
+    }
+}
+
+/// OpenSSH for Windows cannot share a connection.
+const fn shares_connections() -> bool {
+    cfg!(unix)
+}
+
+/// `ssh` gives `%`, `$` and `~` in the path of a socket a meaning.
+fn fits_socket(path: &Path) -> bool {
+    path.is_absolute() && path.to_str().is_some_and(|text| text.len() <= MAX_SOCKET && !text.contains(['%', '$', '~']))
+}
+
+/// The socket as an argument.
+fn at_socket(socket: &Path) -> [String; 2] {
+    ["-S".to_owned(), socket.display().to_string()]
+}
+
+pub fn valid_destination(destination: &str) -> bool {
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@');
     // A leading dash would turn the value into an option such as -oProxyCommand.
     !destination.is_empty() && !destination.starts_with('-') && destination.chars().all(allowed)
@@ -39,7 +94,7 @@ impl SshBookmark {
         if !valid_destination(destination) {
             return Err("Use host, user@host or user@host:port.".to_owned());
         }
-        Ok(Self { destination: destination.to_owned(), port, key: None })
+        Ok(Self { destination: destination.to_owned(), port, key: None, forwards: Vec::new() })
     }
 
     /// The name shown for the bookmark.
@@ -50,8 +105,8 @@ impl SshBookmark {
         }
     }
 
-    /// The program and arguments that connect.
-    pub fn command(&self) -> (String, Vec<String>) {
+    /// The arguments that say where to and with which key.
+    pub fn login(&self) -> Vec<String> {
         let mut arguments = Vec::new();
         if let Some(port) = self.port {
             arguments.extend(["-p".to_owned(), port.to_string()]);
@@ -60,9 +115,66 @@ impl SshBookmark {
         if let Some(key) = &self.key {
             arguments.extend(["-i".to_owned(), key.display().to_string(), "-o".to_owned(), "IdentitiesOnly=yes".to_owned()]);
         }
+        arguments
+    }
+
+    /// The program and arguments a terminal connects with.
+    pub fn command(&self, extras: &Extras) -> (String, Vec<String>) {
+        let mut arguments = self.login();
+        if extras.watch {
+            arguments.extend(["-o".to_owned(), format!("ServerAliveInterval={ALIVE}")]);
+        }
+        if let Some(socket) = &extras.socket {
+            arguments.push("-M".to_owned());
+            arguments.extend(at_socket(socket));
+        }
+        arguments.extend(extras.forwards.iter().flat_map(Forward::arguments));
         // Everything after `--` is the destination, whatever it looks like.
         arguments.extend(["--".to_owned(), self.destination.clone()]);
         ("ssh".to_owned(), arguments)
+    }
+
+    /// The command that carries the server's files, over the first of `sockets` that is there or
+    /// over a connection of its own. It asks nothing: nobody would see the question.
+    pub fn files(&self, sockets: &[PathBuf]) -> Opening {
+        let mut command = crate::background::command("ssh");
+        let socket = sockets.iter().find(|socket| socket.exists());
+        command.args(self.login());
+        let settings = [
+            "BatchMode=yes",
+            "ConnectTimeout=15",
+            "ServerAliveInterval=15",
+            // It must not become the connection others share, as it comes and goes.
+            "ControlMaster=no",
+            "LogLevel=ERROR",
+            // What the user's settings add for terminals.
+            "ClearAllForwardings=yes",
+            "ForwardAgent=no",
+            "ForwardX11=no",
+            "PermitLocalCommand=no",
+            "RemoteCommand=none",
+            "RequestTTY=no",
+        ];
+        for setting in settings {
+            command.args(["-o", setting]);
+        }
+        if let Some(socket) = socket {
+            command.args(at_socket(socket));
+        }
+        command.args(["-s", "--", &self.destination, "sftp"]);
+        Opening { command, shared: socket.is_some() }
+    }
+
+    /// Has the `ssh` behind `socket` forward a port from now on, or no longer.
+    pub fn change_port(&self, socket: &Path, forward: &Forward, open: bool) -> Result<(), String> {
+        let mut command = crate::background::command("ssh");
+        command.args(at_socket(socket)).args(["-O", if open { "forward" } else { "cancel" }]).args(forward.arguments());
+        command.args(["--", &self.destination]).stdin(std::process::Stdio::null());
+        let output = command.output().map_err(|error| format!("Cannot run ssh: {error}."))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        Err(crate::sftp::process::explain(&String::from_utf8_lossy(&output.stderr)).unwrap_or_else(|| "ssh could not change the port.".to_owned()))
     }
 }
 
@@ -272,8 +384,8 @@ mod tests {
 
     #[test]
     fn the_destination_cannot_be_read_as_an_option() {
-        let bookmark = SshBookmark { destination: "host".to_owned(), port: Some(22), key: None };
-        let (program, arguments) = bookmark.command();
+        let bookmark = SshBookmark { destination: "host".to_owned(), port: Some(22), key: None, forwards: Vec::new() };
+        let (program, arguments) = bookmark.command(&Extras::default());
         assert_eq!(program, "ssh");
         assert_eq!(arguments, ["-p", "22", "--", "host"]);
     }
@@ -281,9 +393,47 @@ mod tests {
     #[test]
     fn a_chosen_key_is_the_only_one_offered() {
         let key = PathBuf::from("/home/me/.ssh/id_ed25519_work");
-        let bookmark = SshBookmark { destination: "me@host".to_owned(), port: None, key: Some(key) };
-        let (_, arguments) = bookmark.command();
+        let bookmark = SshBookmark { destination: "me@host".to_owned(), port: None, key: Some(key), forwards: Vec::new() };
+        let (_, arguments) = bookmark.command(&Extras::default());
         assert_eq!(arguments, ["-i", "/home/me/.ssh/id_ed25519_work", "-o", "IdentitiesOnly=yes", "--", "me@host"]);
+    }
+
+    #[test]
+    fn a_terminal_offers_its_connection_and_forwards_ports() {
+        let bookmark = SshBookmark::parse("host").expect("host");
+        let forward = Forward::parse(crate::ports::Direction::Local, "8080:80").expect("port");
+        let none = SshConfig::default();
+        let extras = Extras::suiting(&none, PathBuf::from("/run/s/1"), vec![forward]);
+        let (_, arguments) = bookmark.command(&extras);
+        let socket: &[&str] = if cfg!(unix) { &["-M", "-S", "/run/s/1"] } else { &[] };
+        assert_eq!(arguments, [&["-o", "ServerAliveInterval=20"], socket, &["-L", "8080:localhost:80", "--", "host"]].concat());
+        for path in ["relative", "/a%b", "/$x", &format!("/{}", "x".repeat(90))] {
+            assert_eq!(Extras::suiting(&none, PathBuf::from(path), Vec::new()).socket, None, "{path}");
+        }
+    }
+
+    #[test]
+    fn what_the_user_set_up_for_ssh_stays() {
+        let folder = crate::test_folder::test_folder("ssh-own");
+        std::fs::write(folder.join("config"), "Host *\n ControlPath ~/.ssh/c-%C\n ServerAliveInterval 5\n").expect("config");
+        let extras = Extras::suiting(&SshConfig::read(&folder), PathBuf::from("/run/s/1"), Vec::new());
+        assert!(extras.socket.is_none() && !extras.watch);
+    }
+
+    #[test]
+    fn the_file_panel_goes_over_a_connection_that_is_there() {
+        let folder = crate::test_folder::test_folder("ssh-files");
+        let bookmark = SshBookmark::parse("me@host:2222").expect("host");
+        let sockets = [folder.join("gone"), folder.join("there")];
+        let arguments = |opening: &Opening| opening.command.get_args().map(|argument| argument.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let own = bookmark.files(&sockets);
+        assert!(!own.shared && !arguments(&own).contains(&"-S".to_owned()));
+        std::fs::write(&sockets[1], "").expect("socket");
+        let shared = bookmark.files(&sockets);
+        let shown = arguments(&shared);
+        assert!(shared.shared && shown.windows(2).any(|pair| pair[0] == "-S" && pair[1] == sockets[1].display().to_string()));
+        assert!(shown.contains(&"BatchMode=yes".to_owned()));
+        assert_eq!(shown[shown.len() - 4..], ["-s", "--", "me@host", "sftp"]);
     }
 
     #[test]

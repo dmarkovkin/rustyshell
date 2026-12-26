@@ -157,6 +157,7 @@ impl App {
             item.tabs = None;
             item.record.opened = Some(crate::usage::now());
         }
+        self.open_missing_ports(workspace);
         self.stop_unused_docker(workspace);
         self.forget_terminals([id]);
         self.sync_visibility();
@@ -169,7 +170,7 @@ impl App {
                     && let Some(tabs) = &mut self.workspaces[workspace].tabs
                 {
                     let tab = tabs.get_mut(tab);
-                    if tab.busy != busy {
+                    if tab.busy != busy && !(busy && tab.failed.is_some()) {
                         tab.busy = busy;
                         tab.since = std::time::Instant::now();
                     }
@@ -188,12 +189,22 @@ impl App {
             TerminalEvent::Emulator { id, event } => (id, event),
         };
         if let Event::ChildExit(status) = &event
-            && let Some(code) = status.code().filter(|&code| code == SSH_FAILED)
             && let Some((workspace, tab)) = self.locate(id)
             && self.workspaces[workspace].record.ssh.is_some()
             && let Some(tabs) = &mut self.workspaces[workspace].tabs
+            && let tab = tabs.get_mut(tab)
+            && let code = status.code().unwrap_or(SSH_FAILED)
+            && (code == SSH_FAILED || tab.adds_key)
         {
-            tabs.get_mut(tab).failed = Some(code);
+            if code == 0 {
+                self.close_tab(id);
+                // The agent holds the key now, which may let the file panel in.
+                return self.read_again(workspace);
+            }
+            tab.failed = Some(code);
+            // Its last words count as work, whose end nobody would report.
+            tab.busy = false;
+            self.open_missing_ports(workspace);
             return;
         }
         if matches!(event, Event::Exit | Event::ChildExit(_)) {
@@ -288,14 +299,16 @@ impl App {
     }
 
     /// Gives the shown terminal's size to every terminal that would be shown in its place: all
-    /// tabs of the workspaces laid out alike, which only the file panel of a local folder tells
-    /// apart. A hidden terminal that kept its old size would take the new one as it appears,
+    /// tabs of the workspaces laid out alike, which only the file panel tells apart: local folders
+    /// share one state of it, and each bookmark has its own. A hidden terminal that kept its old size would take the new one as it appears,
     /// and its program would wipe and redraw its screen in the moment it is looked at.
     fn resize_terminals(&mut self, size: GridSize) {
-        let Some(local) = self.active_workspace().map(|workspace| workspace.record.ssh.is_none()) else { return };
-        let alike = self.workspaces.iter_mut().filter(|workspace| workspace.record.ssh.is_none() == local);
-        for tab in alike.flat_map(|workspace| workspace.tabs.iter_mut().flat_map(Tabs::iter_mut)) {
-            tab.terminal.resize(size);
+        let Some(shown) = self.active_workspace().map(|workspace| self.shows_panel(workspace)) else { return };
+        let alike: Vec<usize> = (0..self.workspaces.len()).filter(|index| self.shows_panel(&self.workspaces[*index]) == shown).collect();
+        for index in alike {
+            for tab in self.workspaces[index].tabs.iter_mut().flat_map(Tabs::iter_mut) {
+                tab.terminal.resize(size);
+            }
         }
     }
 

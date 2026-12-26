@@ -56,12 +56,15 @@ pub enum Icon {
     Gear,
     /// Joins terminals into a link channel.
     Link,
+    /// Forwarded ports.
+    Ports,
     /// Keeps the computer awake.
     Cup,
     /// Opens a file in another program.
     External,
     /// Opens a folder in the file manager.
     Folder,
+    File,
     /// Opens a folder in an editor.
     Code,
     /// The window's buttons, drawn when the application draws its own frame.
@@ -247,6 +250,10 @@ fn shape(icon: Icon) -> Path {
         Icon::Folder => {
             round(b, &[(2.2, 3.2), (6.3, 3.2), (7.8, 5.0), (13.8, 5.0), (13.8, 13.0), (2.2, 13.0)], true);
         }
+        Icon::File => {
+            round(b, &[(3.4, 2.2), (9.2, 2.2), (12.6, 5.6), (12.6, 13.8), (3.4, 13.8)], true);
+            line(b, &[(8.9, 2.4), (8.9, 5.9), (12.4, 5.9)]);
+        }
         Icon::Code => {
             line(b, &[(5.4, 4.4), (1.9, 8.0), (5.4, 11.6)]);
             line(b, &[(10.6, 4.4), (14.1, 8.0), (10.6, 11.6)]);
@@ -266,6 +273,12 @@ fn shape(icon: Icon) -> Path {
             b.line_to(Point::new(9.7, 11.1));
             line(b, &[(10.9, 4.9), (9.7, 4.9)]);
             line(b, &[(5.8, 8.0), (10.2, 8.0)]);
+        }
+        Icon::Ports => {
+            line(b, &[(2.6, 5.4), (13.4, 5.4)]);
+            line(b, &[(10.8, 2.8), (13.4, 5.4), (10.8, 8.0)]);
+            line(b, &[(13.4, 10.8), (2.6, 10.8)]);
+            line(b, &[(5.2, 8.2), (2.6, 10.8), (5.2, 13.4)]);
         }
         Icon::Gear => {
             cog(b);

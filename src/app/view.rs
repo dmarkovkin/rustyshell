@@ -21,6 +21,8 @@ use super::style::{self, ERROR, MUTED, TEXT_SIZE};
 use super::top_bar::{BAR_HEIGHT, BarState, top_bar};
 use super::window_frame::{close_dialog, edges};
 use super::{App, Message};
+use super::ports_view::ports_dialog;
+use super::remote_view::remote_panel;
 use crate::ssh::SshBookmark;
 use crate::preview::selection::Held;
 use crate::terminal::view::{Action, TerminalView};
@@ -82,20 +84,29 @@ impl App {
     /// the gap between the two, as the card's frame draws it. Menus drop while it is `free` of
     /// dialogs.
     fn workspace_content(&self, free: bool) -> (Element<'_, Message>, Option<(f32, f32)>) {
-        let Some((workspace, tabs)) = self.active_workspace().and_then(|item| Some((item, item.tabs.as_ref()?))) else {
-            return (filled(self.placeholder()), None);
-        };
+        let Some(workspace) = self.active_workspace() else { return (filled(self.placeholder()), None) };
+        // A server's files show also while no terminal is connected to it.
+        let remote = workspace.remote.as_ref().filter(|remote| remote.open);
         // Made anew with each view, so a preview no longer shown holds no selection.
         let held = Held::default();
-        let terminal = TerminalView::new(&tabs.active().terminal, self.font_size, self.font, self.scale, self.keyboard_is_free(), self.colors)
-            .beside(held.clone());
-        let view: Element<'_, Action> = terminal.into();
-        let terminal = view.map(Message::View);
-        if !self.files_open || workspace.record.ssh.is_some() {
+        let terminal = match &workspace.tabs {
+            Some(tabs) => {
+                let terminal = TerminalView::new(&tabs.active().terminal, self.font_size, self.font, self.scale, self.keyboard_is_free(), self.colors)
+                    .beside(held.clone());
+                let view: Element<'_, Action> = terminal.into();
+                view.map(Message::View)
+            }
+            None if remote.is_some() => filled(self.placeholder()),
+            None => return (filled(self.placeholder()), None),
+        };
+        if !self.shows_panel(workspace) {
             return (terminal, None);
         }
-        let state = PanelState { programs: &self.folder_programs, font: self.font, scale: self.scale, free };
-        let panel = container(filled(file_panel(workspace, state, &held))).width(self.files_width);
+        let panel = match remote {
+            Some(remote) => remote_panel(remote, self.font, self.scale, free, &held),
+            None => file_panel(workspace, PanelState { programs: &self.folder_programs, font: self.font, scale: self.scale, free }, &held),
+        };
+        let panel = container(filled(panel)).width(self.files_width);
         let content = row![container(terminal).width(Length::Fill), handle(Divider::Files), panel];
         (content.into(), Some((PANE_INSET + self.files_width, GAP)))
     }
@@ -106,7 +117,7 @@ impl App {
         let (body, gap) = self.workspace_content(free);
         let bar = top_bar(BarState {
             workspace: self.active_workspace(),
-            files_open: self.files_open,
+            files_open: self.active_workspace().is_some_and(|workspace| self.shows_panel(workspace)),
             popup,
             shells: self.shell_menu.as_deref().filter(|_| free),
             notice: self.notice.as_deref(),
@@ -124,7 +135,7 @@ impl App {
         let find = |id: u64| self.workspaces.iter().find(|item| item.record.id == id);
         let dialog = if self.window.confirming_close {
             let (open, working) = self.open_terminals();
-            Some(close_dialog(open, working))
+            Some(close_dialog(open, working, self.copying()))
         } else if let Some(approval) = self.approvals.front() {
             Some(approval_dialog(approval, self.approvals.len()))
         } else if let Some((workspace, level)) = self.level_change.and_then(|(id, level)| Some((find(id)?, level))) {
@@ -159,6 +170,8 @@ impl App {
             Some(branch_dialog(workspace, dialog))
         } else if let Some((workspace, dialog)) = self.keys_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
             Some(keys_dialog(workspace, dialog))
+        } else if let Some((workspace, dialog)) = self.ports_dialog.as_ref().and_then(|dialog| Some((find(dialog.workspace)?, dialog))) {
+            Some(ports_dialog(workspace, dialog))
         } else if let Some(form) = &self.add_form {
             Some(workspace_dialog(form))
         } else {

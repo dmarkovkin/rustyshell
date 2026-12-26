@@ -24,12 +24,15 @@ mod list_view;
 mod marks;
 mod messages;
 mod printed_paths;
+mod remote;
+mod remote_view;
 mod rename;
 mod resize;
 mod reveal;
 mod modal;
 mod pane_frame;
 mod popover;
+mod ports_view;
 mod settings;
 mod settings_view;
 mod shell_menu;
@@ -64,6 +67,8 @@ use crate::terminal::{EventSender, Launch, Terminal, TerminalEvent, TerminalId};
 use commands::Palette;
 use file_panel::FilePanel;
 use git_dialogs::{BranchDialog, CommitDialog, KeysDialog};
+use ports_view::PortsDialog;
+use remote::RemotePanel;
 use forms::{AddForm, EnvInput, SshForm};
 use style::Status;
 use subscriptions::Events;
@@ -84,6 +89,12 @@ pub struct Tab {
     shell: String,
     /// The code `ssh` failed with. Its tab stays with what it printed until the user closes it.
     failed: Option<i32>,
+    /// It gives `ssh-agent` a key rather than connect to the bookmark's server.
+    adds_key: bool,
+    /// Where its `ssh` offers its connection to the file panel.
+    socket: Option<PathBuf>,
+    /// The ports its `ssh` forwards.
+    ports: Vec<crate::ports::Forward>,
     busy: bool,
     /// When its Claude Code began to wait for the user's answer, in milliseconds since 1970,
     /// or 0 when none waits.
@@ -174,6 +185,8 @@ pub struct Workspace {
     git: Option<GitStatus>,
     /// The tab the last git command ran in, which the next one runs in while it is at its prompt.
     git_tab: Option<TerminalId>,
+    /// The file panel of a bookmark, once it was opened.
+    remote: Option<RemotePanel>,
 }
 
 impl Workspace {
@@ -233,6 +246,7 @@ pub struct App {
     commit_dialog: Option<CommitDialog>,
     branch_dialog: Option<BranchDialog>,
     keys_dialog: Option<KeysDialog>,
+    ports_dialog: Option<PortsDialog>,
     env_input: EnvInput,
     confirming_removal: Option<u64>,
     level_menu: Option<level_menu::LevelMenu>,
@@ -344,7 +358,7 @@ impl App {
         let mut app = Self {
             workspaces: workspaces
                 .into_iter()
-                .map(|record| Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None })
+                .map(|record| Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None, remote: None })
                 .collect(),
             active,
             next_terminal: 1,
@@ -379,6 +393,7 @@ impl App {
             commit_dialog: None,
             branch_dialog: None,
             keys_dialog: None,
+            ports_dialog: None,
             env_input: EnvInput::default(),
             confirming_removal: None,
             level_menu: None,
@@ -425,10 +440,12 @@ impl App {
 
     /// False while a form or the search bar owns the keyboard.
     fn keyboard_is_free(&self) -> bool {
-        let searching = self.active_workspace().and_then(|workspace| workspace.files.as_ref())
-            .is_some_and(|panel| panel.search.is_some());
+        let panel_types = self.active_workspace().filter(|workspace| self.shows_panel(workspace)).is_some_and(|workspace| {
+            workspace.viewer().is_some_and(|viewer| viewer.search.is_some()) || workspace.remote.as_ref().is_some_and(|remote| remote.path.is_some())
+        });
         let dialogs_closed = self.env_dialog.is_none() && self.commit_dialog.is_none() && self.keys_dialog.is_none()
             && self.branch_dialog.is_none()
+            && self.ports_dialog.is_none()
             && self.palette.is_none()
             && self.settings.is_none()
             && self.renaming.is_none()
@@ -440,7 +457,7 @@ impl App {
             && self.approvals.is_empty()
             && !self.window.confirming_close;
         let forms_closed = self.add_form.is_none() && self.ssh_form.is_none() && dialogs_closed;
-        forms_closed && !(self.files_open && searching)
+        forms_closed && !panel_types
     }
 
     /// The folder of this instance's terminals, which is of no use once the window is gone.

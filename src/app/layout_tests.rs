@@ -133,7 +133,7 @@ fn a_bookmark_signs_in_with_the_chosen_key() {
     let bookmark = app.workspaces.iter().find_map(|item| item.record.ssh.clone()).expect("bookmark");
     let key = bookmark.key.clone().expect("key");
     assert_eq!(key, chosen);
-    let (_, arguments) = bookmark.command();
+    let (_, arguments) = bookmark.command(&Default::default());
     assert!(arguments.windows(2).any(|pair| pair[0] == "-i" && pair[1] == key.display().to_string()));
 }
 

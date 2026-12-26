@@ -22,6 +22,9 @@ const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 const PREVIEW_SIDE: u32 = 2048;
 const BINARY_PROBE: usize = 8192;
 const BINARY: &str = "Binary file: no preview. The arrow above opens it in its program.";
+const REMOTE_BINARY: &str = "Binary file: no preview. Download it to open it.";
+/// The largest file fetched from a server to be looked at.
+pub const REMOTE_LIMIT: u64 = TEXT_LIMIT;
 /// Minified files can be one line of megabytes, which nobody reads in a panel.
 const MAX_LINE_CHARS: usize = 20_000;
 
@@ -114,8 +117,12 @@ fn load_text(path: &Path, mut file: File, size: u64) -> Content {
         Ok(bytes) => bytes,
         Err(error) => return notice(format!("Cannot read the file: {error}.")),
     };
+    show_text(path, bytes, BINARY)
+}
+
+fn show_text(path: &Path, bytes: Vec<u8>, binary: &str) -> Content {
     if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
-        return notice(BINARY);
+        return notice(binary);
     }
     let Ok(text) = String::from_utf8(bytes) else {
         return notice("Not UTF-8 text.");
@@ -130,8 +137,8 @@ fn load_text(path: &Path, mut file: File, size: u64) -> Content {
     Content::Text(Arc::new(lines))
 }
 
-fn decode_image(file: File) -> Result<Handle, String> {
-    let mut reader = ImageReader::new(BufReader::new(file))
+fn decode_image(source: impl io::BufRead + io::Seek) -> Result<Handle, String> {
+    let mut reader = ImageReader::new(source)
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
     // Compressed images can claim enormous sizes, so the decoder gets a budget.
@@ -156,10 +163,24 @@ fn load_image(file: File, size: u64) -> Content {
     if size > IMAGE_LIMIT {
         return notice(format!("Too large to preview: {} MiB.", megabytes(size)));
     }
-    match decode_image(file) {
+    show_image(BufReader::new(file))
+}
+
+fn show_image(source: impl io::BufRead + io::Seek) -> Content {
+    match decode_image(source) {
         Ok(handle) => Content::Image(handle),
         Err(error) => notice(format!("Cannot show the image: {error}.")),
     }
+}
+
+fn is_image(path: &Path) -> bool {
+    matches!(extension(path).as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+}
+
+/// Shows the content of a file from a server, which `name` tells the type of.
+pub fn show(name: &str, bytes: Vec<u8>) -> Content {
+    let path = Path::new(name);
+    if is_image(path) { show_image(io::Cursor::new(bytes)) } else { show_text(path, bytes, REMOTE_BINARY) }
 }
 
 /// Reads a regular file. Pipes and devices could block forever, so they are refused.
@@ -177,10 +198,7 @@ pub fn load(path: &Path) -> Content {
         Ok(opened) => opened,
         Err(error) => return notice(format!("Cannot read the file: {error}.")),
     };
-    match extension(path).as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" => load_image(file, size),
-        _ => load_text(path, file, size),
-    }
+    if is_image(path) { load_image(file, size) } else { load_text(path, file, size) }
 }
 
 #[cfg(test)]
@@ -217,6 +235,14 @@ mod tests {
     fn binary_files_are_not_shown_as_text() {
         expect_notice(load(&file("a.bin", b"ab\0cd")), "Binary");
         expect_notice(load(&file("a.txt", &[0xff, 0xfe, 0x41])), "UTF-8");
+    }
+
+    #[test]
+    fn a_file_from_a_server_shows_as_one_from_disk() {
+        let Content::Text(lines) = show("a.md", b"# Title".to_vec()) else { panic!("text") };
+        assert!(lines[0].pieces[0].style.bold);
+        expect_notice(show("a.bin", b"ab\0cd".to_vec()), "Download it");
+        expect_notice(show("a.png", b"not a png".to_vec()), "Cannot show");
     }
 
     #[test]

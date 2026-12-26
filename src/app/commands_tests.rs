@@ -158,7 +158,7 @@ fn the_shown_terminal_is_not_offered_and_a_stopped_workspace_is() {
     let mut app = app("cat");
     let mut other = app.workspaces[0].record.clone();
     (other.id, other.name) = (2, "quiet".to_owned());
-    app.workspaces.push(crate::app::Workspace { record: other, tabs: None, files: None, error: None, git: None, git_tab: None });
+    app.workspaces.push(crate::app::Workspace { record: other, tabs: None, files: None, error: None, git: None, git_tab: None, remote: None });
     app.active_tabs_mut().expect("tabs").active_mut().name = Some("quiet too".to_owned());
     send(&mut app, CommandMessage::Open);
     send(&mut app, CommandMessage::Query("quiet".to_owned()));

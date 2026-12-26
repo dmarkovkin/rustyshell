@@ -9,15 +9,20 @@ use super::forms::{key_label, ssh_folder};
 use super::icons::{Icon, row_button};
 use super::modal::{beside, choice, error, field, footer, hint, key_hint, main, modal, named, note, parts, quiet, side, title};
 use super::sidebar::short_path;
-use super::style::{self, FAINT, LINE, MUTED, PANEL, TEXT_SIZE};
+use super::style::{self, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT_SIZE};
 use super::{AddForm, Message, SshForm};
 use crate::sandbox::Isolation;
+use crate::ssh_config::ConfigHost;
 
 const WIDTH: f32 = 560.0;
 /// The room for the suggested folders. It is always there, so nothing below moves as they change.
 const FOLDERS_HEIGHT: f32 = 212.0;
-/// The height of the lists of keys and of their folders before they scroll.
+/// The height of the list of keys before it scrolls.
 const KEYS_HEIGHT: f32 = 120.0;
+/// Together the lists leave the buttons in the smallest usual window.
+const HOSTS_HEIGHT: f32 = 104.0;
+const FOLDER_LIST_HEIGHT: f32 = 62.0;
+pub const CONFIG_HOSTS: &str = "From ~/.ssh/config";
 
 pub fn path_input_id() -> Id {
     Id::new("workspace-path")
@@ -75,12 +80,24 @@ fn key_folders<'a>(form: &'a SshForm, folders: &'a [PathBuf]) -> Element<'a, Mes
     let list = column(standard).extend(folders.iter().map(|folder| line(folder, true))).spacing(2);
     let input = field("another folder with keys", &form.folder).on_input(Message::SshFolderChanged).on_submit(Message::AddSshFolder);
     let input = beside(input, [side("Browse…", Message::BrowseSshFolder), side("Add", Message::AddSshFolder)]);
-    column![container(style::scroll(list)).max_height(KEYS_HEIGHT), input].push(form.folder_error.as_deref().map(error)).spacing(6).into()
+    column![container(style::scroll(list)).max_height(FOLDER_LIST_HEIGHT), input].push(form.folder_error.as_deref().map(error)).spacing(6).into()
+}
+
+/// A host of the user's own settings, which a click puts into the address.
+fn config_host(host: &ConfigHost, chosen: bool) -> Element<'_, Message> {
+    let detail = host.detail().map(|detail| text(detail).size(SMALL_TEXT_SIZE).color(FAINT).wrapping(text::Wrapping::None));
+    let line = row![text(host.alias.as_str()).size(TEXT_SIZE).wrapping(text::Wrapping::None)].push(detail).spacing(10).align_y(Alignment::Center);
+    let line = container(line).clip(true).width(Length::Fill);
+    button(line).padding([4, 8]).width(Length::Fill).style(style::item(chosen)).on_press(Message::SshTargetChanged(host.alias.clone())).into()
 }
 
 pub fn ssh_dialog<'a>(form: &'a SshForm, folders: &'a [PathBuf]) -> Element<'a, Message> {
     let input = field("user@host:port", &form.target).id(ssh_input_id()).on_input(Message::SshTargetChanged).on_submit(Message::SubmitSsh);
     let mut body = column![title("New SSH bookmark", ""), named("Address", input)];
+    if !form.hosts.is_empty() {
+        let hosts = column(form.hosts.iter().map(|host| config_host(host, form.target.trim() == host.alias)));
+        body = body.push(named(CONFIG_HOSTS, container(style::scroll(hosts)).max_height(HOSTS_HEIGHT)));
+    }
     // A key with a name of its own is not tried unless chosen here.
     if !form.keys.is_empty() {
         let any = std::iter::once(choice("Any key", form.key.is_none(), Message::SshKey(None)));

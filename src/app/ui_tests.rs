@@ -450,7 +450,7 @@ fn ssh_exited(id: u64, code: i32) -> TerminalEvent {
 }
 
 fn as_bookmark(app: &mut App, key: Option<std::path::PathBuf>) {
-    app.workspaces[0].record.ssh = Some(crate::ssh::SshBookmark { destination: "me@host".to_owned(), port: None, key });
+    app.workspaces[0].record.ssh = Some(crate::ssh::SshBookmark { destination: "me@host".to_owned(), port: None, key, forwards: Vec::new() });
 }
 
 #[test]
@@ -591,6 +591,9 @@ mod links;
 #[path = "slot_tests.rs"]
 mod slots;
 
+#[path = "remote_tests.rs"]
+mod remote;
+
 #[path = "group_tests.rs"]
 mod groups;
 
@@ -615,7 +618,7 @@ fn ctrl_c_copies_a_preview_selection_instead_of_interrupting() {
     let _ = app.update(Message::ToggleFiles);
     let lines = vec![crate::preview::Line::plain("hello world", crate::preview::PLAIN)];
     let panel = app.workspaces[0].files.as_mut().expect("panel");
-    panel.content = Some(crate::preview::load::Content::Text(std::sync::Arc::new(lines)));
+    panel.viewer.content = Some(crate::preview::load::Content::Text(std::sync::Arc::new(lines)));
     let ctrl_c = || key("c", Code::KeyC, Modifiers::CTRL);
     let left = 1024.0 - app.files_width;
     let messages = collect(&app, |ui| {

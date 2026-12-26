@@ -27,9 +27,9 @@ use crate::preview::selection::Held;
 use crate::preview::tree::FileTree;
 use crate::sandbox::Isolation;
 
-const BORDER: f32 = 1.0;
-const PREVIEW_FONT_SIZE: f32 = 13.0;
-const MENU_WIDTH: f32 = 200.0;
+pub const BORDER: f32 = 1.0;
+pub const PREVIEW_FONT_SIZE: f32 = 13.0;
+pub const MENU_WIDTH: f32 = 200.0;
 /// A list of changes this short shows whole.
 const SHORT_LIST: usize = 6;
 pub const OPEN_EXTERNALLY: &str = "Open in its program";
@@ -90,44 +90,24 @@ pub struct Search {
 /// The largest count shown in full; more reads as `100000+`.
 const COUNT_LIMIT: usize = crate::preview::search::MAX_MATCHES;
 
-/// The tree and the open file of one workspace.
-pub struct FilePanel {
-    pub tree: FileTree,
+/// The open file of a panel, and the search in it.
+#[derive(Default)]
+pub struct Viewer {
     pub content: Option<Content>,
     /// Identifies the newest load, so a slow older one cannot replace it.
     pub request: u64,
     pub search: Option<Search>,
-    pub mode: PanelMode,
-    pub history: Option<Result<Arc<Graph>, String>>,
-    pub scope: Scope,
-    pub git_view: GitView,
-    pub changes: ChangesPanel,
     /// A line to bring into view in the opened file, with the request that asked for it.
     pub jump: Option<(u64, usize)>,
-    /// Whether the list of programs to open the folder in is shown.
-    pub open_menu: bool,
 }
 
-impl FilePanel {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            tree: FileTree::new(root),
-            content: None,
-            request: 0,
-            search: None,
-            mode: PanelMode::Files,
-            history: None,
-            scope: Scope::default(),
-            git_view: GitView::default(),
-            changes: ChangesPanel::default(),
-            jump: None,
-            open_menu: false,
-        }
-    }
-
-    /// The folder the folder tools open: the folder clicked last, or the workspace's.
-    pub fn chosen_folder(&self) -> &Path {
-        self.tree.folder().unwrap_or_else(|| self.tree.root())
+impl Viewer {
+    /// Makes way for another file, whose load has the number returned.
+    pub fn next(&mut self) -> u64 {
+        self.request += 1;
+        self.search = None;
+        self.jump = None;
+        self.request
     }
 
     pub fn text_lines(&self) -> Option<&Arc<Vec<Line>>> {
@@ -149,11 +129,44 @@ impl FilePanel {
     }
 }
 
+/// The tree and the open file of one workspace.
+pub struct FilePanel {
+    pub tree: FileTree,
+    pub viewer: Viewer,
+    pub mode: PanelMode,
+    pub history: Option<Result<Arc<Graph>, String>>,
+    pub scope: Scope,
+    pub git_view: GitView,
+    pub changes: ChangesPanel,
+    /// Whether the list of programs to open the folder in is shown.
+    pub open_menu: bool,
+}
+
+impl FilePanel {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            tree: FileTree::new(root),
+            viewer: Viewer::default(),
+            mode: PanelMode::Files,
+            history: None,
+            scope: Scope::default(),
+            git_view: GitView::default(),
+            changes: ChangesPanel::default(),
+            open_menu: false,
+        }
+    }
+
+    /// The folder the folder tools open: the folder clicked last, or the workspace's.
+    pub fn chosen_folder(&self) -> &Path {
+        self.tree.folder().unwrap_or_else(|| self.tree.root())
+    }
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
-fn notice(message: &str) -> Element<'_, Message> {
+pub fn notice(message: &str) -> Element<'_, Message> {
     center(text(message).size(TEXT_SIZE).color(MUTED)).into()
 }
 
@@ -165,24 +178,24 @@ fn marks(search: &Search) -> (Marks<'_>, Option<(u64, usize)>) {
 
 /// What the opened file marks and where it scrolls: to the search result, or else to the line a
 /// printed path named.
-fn marks_or_jump<'a>(panel: &'a FilePanel) -> (Marks<'a>, Option<(u64, usize)>) {
+fn marks_or_jump(panel: &Viewer) -> (Marks<'_>, Option<(u64, usize)>) {
     match &panel.search {
         Some(search) => marks(search),
         None => (Marks::default(), panel.jump),
     }
 }
 
-fn text_view<'a>(lines: &'a Arc<Vec<Line>>, panel: &'a FilePanel, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
+fn text_view<'a>(lines: &'a Arc<Vec<Line>>, panel: &'a Viewer, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
     let (marks, reveal) = marks_or_jump(panel);
     LinesView::new(lines, PREVIEW_FONT_SIZE, font, scale).search(marks, reveal).holding(held.clone()).into()
 }
 
-fn large_view<'a>(file: &'a Arc<LargeFile>, panel: &'a FilePanel, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
+fn large_view<'a>(file: &'a Arc<LargeFile>, panel: &'a Viewer, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
     let (marks, reveal) = marks_or_jump(panel);
     LargeView::new(file, PREVIEW_FONT_SIZE, font, scale).search(marks, reveal).holding(held.clone()).into()
 }
 
-fn preview<'a>(panel: &'a FilePanel, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
+pub fn preview<'a>(panel: &'a Viewer, font: Font, scale: f32, held: &Held) -> Element<'a, Message> {
     match &panel.content {
         None => notice("Select a file."),
         Some(Content::Notice(message)) => notice(message),
@@ -192,7 +205,7 @@ fn preview<'a>(panel: &'a FilePanel, font: Font, scale: f32, held: &Held) -> Ele
     }
 }
 
-fn search_bar(search: &Search) -> Element<'_, Message> {
+pub fn search_bar(search: &Search) -> Element<'_, Message> {
     let input = text_input("find in file", &search.query)
         .id(search_input_id())
         .size(TEXT_SIZE)
@@ -248,7 +261,7 @@ fn files_body<'a>(panel: &'a FilePanel, state: PanelState<'a>, held: &Held) -> E
         container(text(name).size(SMALL_TEXT_SIZE).color(FAINT).wrapping(text::Wrapping::None))
             .clip(true)
             .width(Length::Fill),
-        icon_button(Icon::Search, panel.searchable().then_some(Message::ToggleSearch)),
+        icon_button(Icon::Search, panel.viewer.searchable().then_some(Message::ToggleSearch)),
     ]
     .align_y(Alignment::Center);
     // A file that cannot be shown here may still open in the program the system has for it.
@@ -267,10 +280,10 @@ fn files_body<'a>(panel: &'a FilePanel, state: PanelState<'a>, held: &Held) -> E
         style::stripe(BORDER, LINE),
         container(tools).padding(iced::Padding { left: TEXT_INSET, right: 6.0, ..iced::Padding::ZERO }),
     ];
-    if let Some(search) = &panel.search {
+    if let Some(search) = &panel.viewer.search {
         body = body.push(search_bar(search));
     }
-    body.push(container(preview(panel, state.font, state.scale, held)).height(Length::FillPortion(5))).into()
+    body.push(container(preview(&panel.viewer, state.font, state.scale, held)).height(Length::FillPortion(5))).into()
 }
 
 /// What finishes the work on the changes, below the views.

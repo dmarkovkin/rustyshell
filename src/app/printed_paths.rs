@@ -53,12 +53,10 @@ impl App {
         let id = workspace.record.id;
         let Some(panel) = &mut workspace.files else { return Task::none() };
         panel.mode = super::file_panel::PanelMode::Files;
-        panel.search = None;
         panel.tree.reveal(&path);
-        panel.request += 1;
+        let request = panel.viewer.next();
         // Its own range of tokens, so a search step of the same number does not count as done.
-        panel.jump = printed.line.map(|line| (panel.request | JUMP_TOKEN, line.saturating_sub(1)));
-        let request = panel.request;
+        panel.viewer.jump = printed.line.map(|line| (request | JUMP_TOKEN, line.saturating_sub(1)));
         crate::background::task(move || load(&path), move |content| Message::FileLoaded { workspace: id, request, content })
     }
 }

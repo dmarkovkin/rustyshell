@@ -49,7 +49,7 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 | Ctrl+Shift+T / Ctrl+Shift+W | Open / close a terminal |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous terminal of the workspace |
 | Ctrl+Shift+PageDown / PageUp | Next / previous workspace |
-| Ctrl+Shift+E | Show or hide the file panel |
+| Ctrl+Shift+E | Show or hide the file panel, on SSH bookmarks with the server's files |
 | Ctrl+Shift+F | Search in the open file |
 | Ctrl+Shift+P | Search commands, terminals and actions |
 | Ctrl+Shift+C, Ctrl+Insert | Copy |
@@ -106,6 +106,29 @@ Sandboxes are separated from your own SSH keys. To use git over SSH in a sandbox
 ## SSH
 
 Click `+` next to **SSH** to save a server as `host`, `user@host` or `user@host:port`. You can pick a key from `~/.ssh` or from another folder. Click the bookmark to connect in a new terminal. Connections use your system's `ssh`, and you type passwords directly into it.
+
+Hosts from your `~/.ssh/config` that have no bookmark yet are listed in the same form. Click one to use it.
+
+If the connection fails or breaks, the terminal stays open with what it showed. Click **Reconnect** in the top bar to connect again in the same place.
+
+**Files.** Press Ctrl+Shift+E, or click the panel icon in the top bar, to see the server's files next to the terminal. Click a file to preview it, up to 8 MB. Click the path to type another one. The arrows above the preview download the selected file or folder and upload files or folders to the selected one. The line at the bottom shows the progress, and rustyshell asks before it replaces anything. Links inside a folder are skipped.
+
+The panel can't ask for a password. On Linux it uses the connection of a terminal that is already signed in, so connect there first. On Windows, or without a connected terminal, it signs in by itself, which needs a key without a passphrase or one held by `ssh-agent`.
+
+If your key has a passphrase on Windows, the panel offers to give it to `ssh-agent`, which is part of Windows. The first time, click **Turn on ssh-agent** and allow it as an administrator. Then click **Add** and type the passphrase in the terminal that opens. The files show right after that. Windows keeps the key for your account, also after a restart. To remove it, run `ssh-add -d` with the path of the key.
+
+**Ports.** The two arrows in the top bar open the list of forwarded ports, which is saved with the bookmark:
+
+| Kind | Example | What it does |
+| --- | --- | --- |
+| `-L` | `8080:80` | `localhost:8080` on your computer leads to port 80 of the server |
+| `-L` | `5432:db.internal:5432` | The same for another machine the server can reach |
+| `-R` | `9000:3000` | Port 9000 of the server leads to port 3000 of your computer |
+| `-D` | `1080` | A SOCKS proxy that goes out from the server |
+
+For an open `-L` port, the icon beside it opens the address in your browser. The bookmark's right-click menu has the same link. On Linux, a new port opens at once in a connected terminal. On Windows, it opens with the next connection.
+
+If your `~/.ssh/config` sets `ControlMaster`, `ControlPath` or `ControlPersist`, rustyshell leaves shared connections to those settings, and new ports open with the next connection.
 
 ## Search and saved commands
 

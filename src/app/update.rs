@@ -23,7 +23,7 @@ impl App {
             return Task::none();
         };
         panel.mode = mode;
-        panel.search = None;
+        panel.viewer.search = None;
         self.history_if_shown()
     }
 
@@ -51,7 +51,7 @@ impl App {
         let Some(workspace) = self.active.and_then(|index| self.workspaces.get_mut(index)) else {
             return;
         };
-        // A bookmark has no local project to browse.
+        // A bookmark's panel shows the server's files.
         if workspace.record.ssh.is_some() {
             return;
         }
@@ -77,7 +77,12 @@ impl App {
         }
     }
 
+    /// Shows or hides the panel: one for all local folders, and one of its own for a bookmark.
     pub(super) fn toggle_files(&mut self) {
+        if let Some(index) = self.active.filter(|index| self.workspaces[*index].record.ssh.is_some()) {
+            self.toggle_remote(index);
+            return;
+        }
         self.files_open = !self.files_open;
         self.ensure_file_panel();
     }
@@ -90,10 +95,7 @@ impl App {
         let id = workspace.record.id;
         let Some(panel) = &mut workspace.files else { return Task::none() };
         let Some(path) = panel.tree.click(index) else { return Task::none() };
-        panel.request += 1;
-        panel.search = None;
-        panel.jump = None;
-        let request = panel.request;
+        let request = panel.viewer.next();
         crate::background::task(move || load(&path), move |content| Message::FileLoaded {
             workspace: id,
             request,
@@ -402,7 +404,7 @@ impl App {
                 if let Some(panel) = self.active_panel_mut() {
                     panel.git_view = view;
                     panel.mode = PanelMode::Git;
-                    panel.search = None;
+                    panel.viewer.search = None;
                 }
                 return self.history_if_shown();
             }
@@ -487,6 +489,9 @@ impl App {
             Message::Commands(message) => return self.command_message(message),
             Message::Settings(message) => return self.settings_message(message),
             Message::Rename(message) => return self.rename_message(message),
+            Message::Remote(message) => return self.remote_message(message),
+            Message::Ports(message) => return self.ports_message(message),
+            Message::Reconnect(id) => self.reconnect(id),
             Message::Link(message) => self.link_message(message),
             Message::Usage(usage) => {
                 for tab in self.workspaces.iter_mut().filter_map(|workspace| workspace.tabs.as_mut()).flat_map(|tabs| tabs.iter_mut()) {
@@ -538,10 +543,10 @@ impl App {
             }
             Message::FileLoaded { workspace, request, content } => {
                 let target = self.workspaces.iter_mut().find(|item| item.record.id == workspace);
-                if let Some(panel) = target.and_then(|item| item.files.as_mut())
-                    && panel.request == request
+                if let Some(viewer) = target.and_then(super::Workspace::viewer_mut)
+                    && viewer.request == request
                 {
-                    panel.content = Some(content);
+                    viewer.content = Some(content);
                 }
             }
         }

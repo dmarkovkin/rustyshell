@@ -4,13 +4,16 @@ use iced::Task;
 
 use super::file_panel::{GitView, PanelMode};
 use super::icons::Icon;
+use super::ports_view::PortsMessage;
 use super::settings::SettingsMessage;
 use super::{App, Message};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     NewTerminal,
+    Reconnect,
     Files,
+    Ports,
     Changes,
     History,
     Commit,
@@ -26,9 +29,11 @@ pub enum Action {
 }
 
 impl Action {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 16] = [
         Self::NewTerminal,
+        Self::Reconnect,
         Self::Files,
+        Self::Ports,
         Self::Changes,
         Self::History,
         Self::Commit,
@@ -46,7 +51,9 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Self::NewTerminal => "New terminal",
+            Self::Reconnect => "Reconnect",
             Self::Files => "Show files",
+            Self::Ports => "Forwarded ports",
             Self::Changes => "Show changes",
             Self::History => "Show history",
             Self::Commit => "Commit",
@@ -65,7 +72,9 @@ impl Action {
     pub fn icon(self) -> Icon {
         match self {
             Self::NewTerminal | Self::AddFolder | Self::AddSsh | Self::LargerText => Icon::Plus,
+            Self::Reconnect => Icon::Refresh,
             Self::Files => Icon::Folder,
+            Self::Ports => Icon::Ports,
             Self::Changes => Icon::Pencil,
             Self::History | Self::Commit => Icon::Commit,
             Self::Pull => Icon::Pull,
@@ -101,11 +110,15 @@ impl App {
         // A bookmark's terminal runs elsewhere, so local files and variables do not apply.
         let local = workspace.is_some_and(|workspace| workspace.record.ssh.is_none());
         let running = local && workspace.is_some_and(|workspace| workspace.tabs.is_some());
+        let remote = shown && !local;
+        let failed = self.active_tabs().is_some_and(|tabs| tabs.active().lost());
         let git = running && workspace.is_some_and(|workspace| workspace.git.is_some());
         Action::ALL.into_iter().filter(move |action| match action {
             Action::NewTerminal => shown,
             Action::Environment => local,
-            Action::Files => running,
+            Action::Files => running || remote,
+            Action::Ports => remote,
+            Action::Reconnect => failed,
             Action::Changes | Action::History | Action::Commit | Action::Pull | Action::Push | Action::Branches => git,
             Action::AddFolder | Action::AddSsh | Action::LargerText | Action::SmallerText | Action::Settings => true,
         })
@@ -122,7 +135,21 @@ impl App {
     pub(super) fn run_action(&mut self, action: Action) -> Task<Message> {
         self.close_forms();
         match action {
+            Action::Files if self.active_workspace().is_some_and(|workspace| workspace.record.ssh.is_some()) => {
+                if !self.active_workspace().is_some_and(|workspace| self.shows_panel(workspace)) {
+                    return self.update(Message::ToggleFiles);
+                }
+                Task::none()
+            }
             Action::Files => self.show_panel(Message::SetPanelMode(PanelMode::Files)),
+            Action::Ports => match self.active_workspace().map(|workspace| workspace.record.id) {
+                Some(id) => self.update(Message::Ports(PortsMessage::Open(id))),
+                None => Task::none(),
+            },
+            Action::Reconnect => match self.active_tabs().map(|tabs| tabs.active().id) {
+                Some(id) => self.update(Message::Reconnect(id)),
+                None => Task::none(),
+            },
             Action::Changes => self.show_panel(Message::SetGitView(GitView::Changes)),
             Action::History => self.show_panel(Message::SetGitView(GitView::History)),
             Action::NewTerminal => self.update(Message::NewTab),

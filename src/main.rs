@@ -24,10 +24,14 @@ mod network_rules;
 #[cfg(target_os = "linux")]
 mod landlock;
 mod opener;
+mod ports;
 mod preview;
 mod sandbox;
+mod sftp;
 mod shells;
 mod ssh;
+mod ssh_agent;
+mod ssh_config;
 mod store;
 mod tabs;
 mod terminal;

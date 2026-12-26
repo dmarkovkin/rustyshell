@@ -17,6 +17,7 @@ use crate::folder_dialog::pick_folder;
 use crate::preview::search::{Match, find};
 use crate::sandbox::{Isolation, check_project_folder};
 use crate::ssh::SshBookmark;
+use crate::ssh_config::{ConfigHost, SshConfig};
 use crate::store::{WorkspaceRecord, folder_name, resolve_directory};
 
 /// The form that adds a workspace. While it is open the keyboard belongs to it.
@@ -47,6 +48,8 @@ pub struct SshForm {
     /// A folder typed to look for keys in.
     pub folder: String,
     pub folder_error: Option<String>,
+    /// The hosts in the user's `~/.ssh/config` that have no bookmark yet.
+    pub hosts: Vec<ConfigHost>,
 }
 
 /// Where the user's own keys live, on every system.
@@ -58,6 +61,15 @@ pub fn ssh_folder() -> Option<PathBuf> {
 fn ssh_keys(folders: &[PathBuf]) -> Vec<PathBuf> {
     let folders = ssh_folder().into_iter().chain(folders.iter().cloned());
     folders.flat_map(|folder| crate::keys::list(&folder).into_iter().map(move |key| folder.join(key.name))).collect()
+}
+
+/// The same with the key a form has `chosen`, which may lie in none of these folders.
+fn offered_keys(folders: &[PathBuf], chosen: Option<&PathBuf>) -> Vec<PathBuf> {
+    let mut keys = ssh_keys(folders);
+    if let Some(key) = chosen.filter(|key| !keys.contains(key)) {
+        keys.push(key.clone());
+    }
+    keys
 }
 
 /// A key as the form names it: by its name in `~/.ssh`, by its path elsewhere.
@@ -73,7 +85,7 @@ pub fn key_label(key: &std::path::Path) -> String {
     }
 }
 
-fn home() -> Option<PathBuf> {
+pub fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
@@ -114,8 +126,12 @@ impl App {
         self.link_dialog = None;
         self.link_error = None;
         self.window.confirming_close = false;
+        self.ports_dialog = None;
         if let Some(panel) = self.active_panel_mut() {
             panel.open_menu = false;
+        }
+        if let Some(remote) = self.active_remote_mut() {
+            remote.upload_menu = false;
         }
     }
 
@@ -134,7 +150,10 @@ impl App {
     pub(super) fn start_add_ssh(&mut self) -> Task<Message> {
         self.close_forms();
         let keys = ssh_keys(&self.ssh_key_folders);
-        self.ssh_form = Some(SshForm { target: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None });
+        let mut hosts = ssh_folder().map(|folder| SshConfig::read(&folder).hosts).unwrap_or_default();
+        let known = |host: &ConfigHost| self.workspaces.iter().filter_map(|item| item.record.ssh.as_ref()).any(|bookmark| bookmark.label() == host.alias);
+        hosts.retain(|host| !known(host));
+        self.ssh_form = Some(SshForm { target: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None, hosts });
         operation::focus(ssh_input_id())
     }
 
@@ -158,17 +177,15 @@ impl App {
             return;
         }
         self.ssh_key_folders.push(folder);
-        form.keys = ssh_keys(&self.ssh_key_folders);
+        form.keys = offered_keys(&self.ssh_key_folders, form.key.as_ref());
         self.save();
     }
 
     pub(super) fn remove_ssh_folder(&mut self, folder: &std::path::Path) {
         self.ssh_key_folders.retain(|item| item != folder);
         if let Some(form) = &mut self.ssh_form {
-            form.keys = ssh_keys(&self.ssh_key_folders);
-            if form.key.as_ref().is_some_and(|key| !form.keys.contains(key)) {
-                form.key = None;
-            }
+            form.key.take_if(|key| key.parent() == Some(folder));
+            form.keys = offered_keys(&self.ssh_key_folders, form.key.as_ref());
         }
         self.save();
     }
@@ -328,7 +345,7 @@ impl App {
         self.next_workspace += 1;
         let slot = super::slots::next_slot(&self.workspaces, if ssh.is_some() { List::Bookmarks } else { List::Folders });
         let record = WorkspaceRecord { id, name, directory, isolation, ssh, slot, ..Default::default() };
-        self.workspaces.push(Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None });
+        self.workspaces.push(Workspace { record, tabs: None, files: None, error: None, git: None, git_tab: None, remote: None });
         self.arrange();
         super::slots::color(&mut self.workspaces);
         if let Some(index) = self.workspaces.iter().position(|workspace| workspace.record.id == id) {
@@ -341,10 +358,10 @@ impl App {
     }
 
     pub(super) fn toggle_search(&mut self) -> Task<Message> {
-        if !self.files_open {
+        if !self.active_workspace().is_some_and(|workspace| self.shows_panel(workspace)) {
             return Task::none();
         }
-        let Some(panel) = self.active_panel_mut() else { return Task::none() };
+        let Some(panel) = self.active_viewer_mut() else { return Task::none() };
         if panel.search.take().is_some() || !panel.searchable() {
             return Task::none();
         }
@@ -355,15 +372,19 @@ impl App {
     /// Closes whatever holds the keyboard, which returns it to the terminal.
     pub(super) fn release_keyboard(&mut self) {
         self.close_forms();
-        if let Some(panel) = self.active_panel_mut() {
+        if let Some(panel) = self.active_viewer_mut() {
             panel.search = None;
+        }
+        if let Some(remote) = self.active_remote_mut() {
+            remote.path = None;
+            remote.upload_menu = false;
         }
     }
 
     /// Searches a loaded file at once, and a large one on another thread, as it may take seconds.
     pub(super) fn search_changed(&mut self, query: String) -> Task<Message> {
         let Some(workspace) = self.active_workspace().map(|item| item.record.id) else { return Task::none() };
-        let Some(panel) = self.active_panel_mut().filter(|panel| panel.search.is_some()) else { return Task::none() };
+        let Some(panel) = self.active_viewer_mut().filter(|panel| panel.search.is_some()) else { return Task::none() };
         let matches = panel.text_lines().map(|lines| find(lines, &query)).unwrap_or_default();
         let large = panel.large_file().cloned();
         let Some(search) = &mut panel.search else { return Task::none() };
@@ -378,7 +399,7 @@ impl App {
     /// Takes a large file's results, unless a newer query replaced them.
     pub(super) fn large_search_done(&mut self, workspace: u64, step: u64, result: Result<Option<Vec<Match>>, String>) {
         let item = self.workspaces.iter_mut().find(|item| item.record.id == workspace);
-        let Some(search) = item.and_then(|item| item.files.as_mut()).and_then(|panel| panel.search.as_mut()) else { return };
+        let Some(search) = item.and_then(Workspace::viewer_mut).and_then(|panel| panel.search.as_mut()) else { return };
         if search.step != step {
             return;
         }
@@ -395,7 +416,7 @@ impl App {
     }
 
     pub(super) fn step_search(&mut self, forward: bool) {
-        let Some(search) = self.active_panel_mut().and_then(|panel| panel.search.as_mut()) else { return };
+        let Some(search) = self.active_viewer_mut().and_then(|panel| panel.search.as_mut()) else { return };
         let count = search.matches.len();
         if count > 0 {
             search.current = (search.current + if forward { 1 } else { count - 1 }) % count;

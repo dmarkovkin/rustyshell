@@ -66,8 +66,9 @@ impl App {
         let terminals = Subscription::run_with(self.events.clone(), event_stream).map(Message::Terminal);
         let links = Subscription::run_with(self.link_events.clone(), event_stream).map(|event| Message::Link(LinkMessage::Event(event)));
         let usage = Subscription::run_with(self.usage_events.clone(), event_stream).map(Message::Usage);
-        // Only a terminal that works or asks shows for how long; without one the window rests.
-        let counting = self.workspaces.iter().flat_map(|workspace| workspace.tabs.iter().flat_map(|tabs| tabs.iter())).any(|tab| tab.busy || tab.waits());
+        // Only a terminal that works or asks shows for how long, and a transfer how far it is;
+        // without one the window rests.
+        let counting = self.workspaces.iter().flat_map(|workspace| workspace.tabs.iter().flat_map(|tabs| tabs.iter())).any(|tab| tab.busy || tab.waits()) || self.copying();
         let ticks = if counting { Subscription::run(ticks) } else { Subscription::none() };
         let links = Subscription::batch([links, usage, ticks]);
         let scale = iced::event::listen_with(|event, _, _| match event {

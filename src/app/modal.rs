@@ -88,7 +88,7 @@ pub fn beside<'a>(field: TextInput<'a, Message>, buttons: impl IntoIterator<Item
 }
 
 /// A button in a window's body, as high as a field.
-pub fn side(label: &str, message: Message) -> Button<'_, Message> {
+pub fn side<'a>(label: impl text::IntoFragment<'a>, message: Message) -> Button<'a, Message> {
     button(text(label).size(TEXT_SIZE).wrapping(text::Wrapping::None)).padding([FIELD_PADDING, 12]).style(style::raised).on_press(message)
 }
 
