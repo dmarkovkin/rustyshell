@@ -109,6 +109,8 @@ Click `+` next to **SSH** to save a server as `host`, `user@host` or `user@host:
 
 Hosts from your `~/.ssh/config` that have no bookmark yet are listed in the same form. Click one to use it.
 
+To change the address, the user or the key later, right-click the bookmark and choose **Edit connection…**. Terminals that are open stay connected as they are. New ones, **Reconnect** and the file panel use the new settings.
+
 If the connection fails or breaks, the terminal stays open with what it showed. Click **Reconnect** in the top bar to connect again in the same place.
 
 **Files.** Press Ctrl+Shift+E, or click the panel icon in the top bar, to see the server's files next to the terminal. Click a file to preview it, up to 8 MB. Click the path to type another one. The arrows above the preview download the selected file or folder and upload files or folders to the selected one. The line at the bottom shows the progress, and rustyshell asks before it replaces anything. Links inside a folder are skipped.

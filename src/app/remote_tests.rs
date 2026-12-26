@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::app::add_dialogs::CONFIG_HOSTS;
+use crate::app::add_dialogs::{CONFIG_HOSTS, SAVE};
+use crate::app::item_menu::EDIT;
 use crate::app::ports_view::{LATER, OPEN, PortsMessage};
 use crate::app::remote::{Problem, RemoteMessage, RemotePanel, Stage};
 use crate::app::remote_view::{DOWNLOAD, PATH, REPLACE, SKIP, TURN_ON, UP};
@@ -373,4 +374,89 @@ fn hosts_of_the_user_s_settings_fill_the_form() {
         ui.click("web").expect("the host");
     });
     assert_eq!(app.ssh_form.as_ref().expect("form").target, "web");
+}
+
+/// The form that changes the bookmark, opened from its menu.
+fn editing(app: &mut App) {
+    let _ = app.update(Message::Groups(crate::app::groups::GroupMessage::Menu(crate::app::groups::ItemMenu::Workspace(1))));
+    apply(app, |ui| {
+        ui.click(EDIT).expect("the menu's line");
+    });
+}
+
+fn bookmark(app: &App) -> crate::ssh::SshBookmark {
+    app.store.load().workspaces[0].ssh.clone().expect("bookmark")
+}
+
+#[test]
+fn a_bookmark_s_address_user_and_key_can_be_changed() {
+    let mut app = app("cat");
+    let old = PathBuf::from("/keys/old");
+    as_bookmark(&mut app, Some(old.clone()));
+    let forward = crate::ports::Forward::parse(Direction::Local, "8080").expect("port");
+    let record = &mut app.workspaces[0].record;
+    record.ssh = Some(crate::ssh::SshBookmark { key: Some(old.clone()), forwards: vec![forward.clone()], ..crate::ssh::SshBookmark::parse("me@host:2222").expect("bookmark") });
+    record.name = "me@host:2222".to_owned();
+    editing(&mut app);
+    let form = app.ssh_form.as_ref().expect("form");
+    assert_eq!((form.target.as_str(), form.user.as_str()), ("host:2222", "me"));
+    assert!(form.keys.contains(&old), "its key shows, wherever it lies");
+    assert!(!app.keyboard_is_free());
+    ui(&app).find("Edit SSH connection").expect("the window");
+    ui(&app).find("Open terminals stay connected as they are.").expect("what it does not do");
+    let _ = app.update(Message::SshUserChanged("root".to_owned()));
+    let _ = app.update(Message::SshTargetChanged("other".to_owned()));
+    let _ = app.update(Message::SshKey(None));
+    apply(&mut app, |ui| {
+        ui.click(SAVE).expect("the button");
+    });
+    assert!(app.ssh_form.is_none());
+    let changed = bookmark(&app);
+    assert_eq!((changed.label().as_str(), changed.key), ("root@other", None));
+    assert_eq!(changed.forwards, [forward], "what the form does not show stays");
+    assert_eq!(app.workspaces[0].record.name, "root@other", "a name nobody chose follows");
+    assert_eq!((app.workspaces.len(), app.active_tabs().expect("tabs").iter().count()), (1, 1));
+
+    // Without a user `ssh` decides, and a name the user gave stays.
+    app.workspaces[0].record.name = "Server".to_owned();
+    editing(&mut app);
+    let _ = app.update(Message::SshUserChanged(" ".to_owned()));
+    let _ = app.update(Message::SubmitSsh);
+    assert_eq!((bookmark(&app).label().as_str(), app.workspaces[0].record.name.as_str()), ("other", "Server"));
+}
+
+#[test]
+fn a_wrong_address_is_not_saved_and_a_whole_one_can_be_pasted() {
+    let mut app = app("cat");
+    as_bookmark(&mut app, None);
+    let before = app.workspaces[0].record.ssh.clone();
+    editing(&mut app);
+    for (user, target) in [("me", ""), ("me", "-oProxyCommand=x"), ("a b", "host"), ("me", "host:port")] {
+        let _ = app.update(Message::SshUserChanged(user.to_owned()));
+        let _ = app.update(Message::SshTargetChanged(target.to_owned()));
+        let _ = app.update(Message::SubmitSsh);
+        assert!(app.ssh_form.as_ref().is_some_and(|form| form.error.is_some()), "{user} {target}");
+        assert_eq!(app.workspaces[0].record.ssh, before);
+    }
+    let _ = app.update(Message::SshTargetChanged("deploy@web:2200".to_owned()));
+    let form = app.ssh_form.as_ref().expect("form");
+    assert_eq!((form.user.as_str(), form.target.as_str()), ("deploy", "web:2200"));
+    let _ = app.update(Message::Escape);
+    assert_eq!(app.workspaces[0].record.ssh, before);
+}
+
+#[test]
+fn the_file_panel_leaves_the_old_server() {
+    let root = server_folder("remote-edited");
+    let Some(mut app) = showing(&root) else { return };
+    app.active_tabs_mut().expect("tabs").active_mut().socket = Some(root.join("socket"));
+    let _ = app.update(Message::EditSsh(1));
+    let _ = app.update(Message::SubmitSsh);
+    assert!(remote(&app).tree.root().is_some(), "nothing changed");
+    let _ = app.update(Message::EditSsh(1));
+    let _ = app.update(Message::SshTargetChanged("elsewhere".to_owned()));
+    let _ = app.update(Message::SubmitSsh);
+    assert!(remote(&app).open && remote(&app).tree.root().is_none());
+    assert_eq!(app.active_tabs().expect("tabs").active().socket, None, "its terminal leads to the old one");
+    ui(&app).find("Connecting…").expect("the new server is asked at once");
 }

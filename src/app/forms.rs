@@ -37,9 +37,14 @@ pub struct EnvInput {
     pub error: Option<String>,
 }
 
-/// The form that adds an SSH bookmark.
+/// The form that adds an SSH bookmark, or changes one.
 pub struct SshForm {
+    /// The bookmark it changes.
+    pub editing: Option<u64>,
+    /// Where to: with the user in a new bookmark, without in one that is changed.
     pub target: String,
+    /// The user's name there, in a field of its own when a bookmark is changed.
+    pub user: String,
     pub error: Option<String>,
     /// The private keys in `~/.ssh` and in the user's other key folders.
     pub keys: Vec<PathBuf>,
@@ -153,7 +158,7 @@ impl App {
         let mut hosts = ssh_folder().map(|folder| SshConfig::read(&folder).hosts).unwrap_or_default();
         let known = |host: &ConfigHost| self.workspaces.iter().filter_map(|item| item.record.ssh.as_ref()).any(|bookmark| bookmark.label() == host.alias);
         hosts.retain(|host| !known(host));
-        self.ssh_form = Some(SshForm { target: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None, hosts });
+        self.ssh_form = Some(SshForm { editing: None, target: String::new(), user: String::new(), error: None, keys, key: None, folder: String::new(), folder_error: None, hosts });
         operation::focus(ssh_input_id())
     }
 
@@ -323,9 +328,74 @@ impl App {
         self.add_workspace(name, directory, isolation, None);
     }
 
+    /// Opens the form with what a bookmark has.
+    pub(super) fn edit_ssh(&mut self, id: u64) -> Task<Message> {
+        self.close_forms();
+        let Some(bookmark) = self.workspaces.iter().find(|item| item.record.id == id).and_then(|item| item.record.ssh.as_ref()) else { return Task::none() };
+        let label = bookmark.label();
+        let (user, address) = label.rsplit_once('@').unwrap_or(("", &label));
+        self.ssh_form = Some(SshForm {
+            editing: Some(id),
+            target: address.to_owned(),
+            user: user.to_owned(),
+            error: None,
+            keys: offered_keys(&self.ssh_key_folders, bookmark.key.as_ref()),
+            key: bookmark.key.clone(),
+            folder: String::new(),
+            folder_error: None,
+            hosts: Vec::new(),
+        });
+        operation::focus(ssh_input_id()).chain(operation::move_cursor_to_end(ssh_input_id()))
+    }
+
+    /// Gives a bookmark what the form says. Its open terminals stay where they are.
+    fn change_ssh(&mut self, id: u64, changed: SshBookmark) {
+        let Some(workspace) = self.workspaces.iter_mut().find(|item| item.record.id == id) else { return };
+        let Some(bookmark) = &mut workspace.record.ssh else { return };
+        let changed = SshBookmark { forwards: bookmark.forwards.clone(), ..changed };
+        if *bookmark == changed {
+            return;
+        }
+        // A name the user gave stays.
+        if workspace.record.name == bookmark.label() {
+            workspace.record.name = changed.label();
+        }
+        if (&bookmark.destination, bookmark.port) != (&changed.destination, changed.port) {
+            // The file panel must not go to the old server over a terminal that is still there.
+            workspace.tabs.iter_mut().flat_map(|tabs| tabs.iter_mut()).for_each(|tab| tab.socket = None);
+        }
+        *bookmark = changed;
+        workspace.error = None;
+        if let Some(remote) = &mut workspace.remote {
+            remote.start_anew();
+        }
+        self.save();
+        if let Some(index) = self.active.filter(|index| self.workspaces[*index].record.id == id && self.shows_panel(&self.workspaces[*index])) {
+            self.read_again(index);
+        }
+    }
+
+    pub(super) fn ssh_target_changed(&mut self, target: String) {
+        let Some(form) = &mut self.ssh_form else { return };
+        form.error = None;
+        // A whole address may be pasted where the user has a field of their own.
+        match target.rsplit_once('@').filter(|_| form.editing.is_some()) {
+            Some((user, address)) => (form.user, form.target) = (user.trim().to_owned(), address.to_owned()),
+            None => form.target = target,
+        }
+    }
+
     pub(super) fn submit_ssh(&mut self) {
         let Some(form) = &mut self.ssh_form else { return };
-        let bookmark = match SshBookmark::parse(&form.target) {
+        let target = match form.user.trim() {
+            "" => form.target.trim().to_owned(),
+            user => format!("{user}@{}", form.target.trim()),
+        };
+        let bookmark = match SshBookmark::parse(&target) {
+            _ if form.target.trim().is_empty() => Err("Type the address of the server.".to_owned()),
+            parsed => parsed,
+        };
+        let bookmark = match bookmark {
             Ok(bookmark) => {
                 SshBookmark { key: form.key.clone(), ..bookmark }
             }
@@ -334,7 +404,11 @@ impl App {
                 return;
             }
         };
+        let editing = form.editing;
         self.ssh_form = None;
+        if let Some(id) = editing {
+            return self.change_ssh(id, bookmark);
+        }
         let directory = home().unwrap_or_else(|| PathBuf::from("."));
         // The system's ssh needs the real keys and known hosts, so bookmarks run unsandboxed.
         self.add_workspace(bookmark.label(), directory, Isolation::Full, Some(bookmark));

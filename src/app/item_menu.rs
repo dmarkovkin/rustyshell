@@ -26,6 +26,7 @@ pub const NEW: &str = "New group…";
 pub const NO_GROUP: &str = "No group";
 pub const LEVEL: &str = "Isolation level";
 pub const RENAME: &str = "Rename";
+pub const EDIT: &str = "Edit connection…";
 pub const PORTS: &str = "Forwarded ports…";
 /// The most forwarded ports a menu lists.
 const MOST_PORTS: usize = 6;
@@ -94,6 +95,7 @@ fn workspace_menu<'a>(workspace: &'a Workspace, groups: &'a [WorkspaceGroup]) ->
             .push(line(shield, LEVEL, Some(leads(record.isolation.label())), Some(Message::ToggleLevelMenu(id, Place::Sidebar))));
     }
     if let Some(bookmark) = &record.ssh {
+        items = items.push(line((Icon::Gear, MUTED), EDIT, None, Some(Message::EditSsh(id))));
         items = items.push(line((Icon::Ports, MUTED), PORTS, None, Some(Message::Ports(PortsMessage::Open(id)))));
         // Those that are open now lead to a browser from here too.
         for forward in bookmark.forwards.iter().filter(|forward| workspace.carries(forward)).take(MOST_PORTS) {

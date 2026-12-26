@@ -175,7 +175,7 @@ impl App {
         } else if let Some(form) = &self.add_form {
             Some(workspace_dialog(form))
         } else {
-            self.ssh_form.as_ref().map(|form| ssh_dialog(form, &self.ssh_key_folders))
+            self.ssh_form.as_ref().map(|form| ssh_dialog(form, &self.ssh_key_folders, form.editing.and_then(find)))
         };
         // What drops from a button lies over everything, so it waits while a window is open.
         let free = dialog.is_none();

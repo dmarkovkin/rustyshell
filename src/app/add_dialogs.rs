@@ -10,7 +10,7 @@ use super::icons::{Icon, row_button};
 use super::modal::{beside, choice, error, field, footer, hint, key_hint, main, modal, named, note, parts, quiet, side, title};
 use super::sidebar::short_path;
 use super::style::{self, FAINT, LINE, MUTED, PANEL, SMALL_TEXT_SIZE, TEXT_SIZE};
-use super::{AddForm, Message, SshForm};
+use super::{AddForm, Message, SshForm, Workspace};
 use crate::sandbox::Isolation;
 use crate::ssh_config::ConfigHost;
 
@@ -22,10 +22,15 @@ const KEYS_HEIGHT: f32 = 120.0;
 /// Together the lists leave the buttons in the smallest usual window.
 const HOSTS_HEIGHT: f32 = 104.0;
 const FOLDER_LIST_HEIGHT: f32 = 62.0;
+pub const SAVE: &str = "Save";
 pub const CONFIG_HOSTS: &str = "From ~/.ssh/config";
 
 pub fn path_input_id() -> Id {
     Id::new("workspace-path")
+}
+
+pub fn ssh_user_id() -> Id {
+    Id::new("ssh-user")
 }
 
 pub fn ssh_input_id() -> Id {
@@ -91,9 +96,17 @@ fn config_host(host: &ConfigHost, chosen: bool) -> Element<'_, Message> {
     button(line).padding([4, 8]).width(Length::Fill).style(style::item(chosen)).on_press(Message::SshTargetChanged(host.alias.clone())).into()
 }
 
-pub fn ssh_dialog<'a>(form: &'a SshForm, folders: &'a [PathBuf]) -> Element<'a, Message> {
-    let input = field("user@host:port", &form.target).id(ssh_input_id()).on_input(Message::SshTargetChanged).on_submit(Message::SubmitSsh);
-    let mut body = column![title("New SSH bookmark", ""), named("Address", input)];
+/// The form of a new bookmark, or of `edited`, which has one already.
+pub fn ssh_dialog<'a>(form: &'a SshForm, folders: &'a [PathBuf], edited: Option<&'a Workspace>) -> Element<'a, Message> {
+    let address = |hint| field(hint, &form.target).id(ssh_input_id()).on_input(Message::SshTargetChanged).on_submit(Message::SubmitSsh);
+    let mut body = match edited {
+        Some(workspace) => {
+            let user = field("as ssh decides", &form.user).id(ssh_user_id()).on_input(Message::SshUserChanged).on_submit(Message::SubmitSsh);
+            let fields = row![container(named("Address", address("host:port"))).width(Length::FillPortion(3)), container(named("User", user)).width(Length::FillPortion(2))];
+            column![title("Edit SSH connection", &workspace.record.name), fields.spacing(10)]
+        }
+        None => column![title("New SSH bookmark", ""), named("Address", address("user@host:port"))],
+    };
     if !form.hosts.is_empty() {
         let hosts = column(form.hosts.iter().map(|host| config_host(host, form.target.trim() == host.alias)));
         body = body.push(named(CONFIG_HOSTS, container(style::scroll(hosts)).max_height(HOSTS_HEIGHT)));
@@ -106,6 +119,13 @@ pub fn ssh_dialog<'a>(form: &'a SshForm, folders: &'a [PathBuf]) -> Element<'a, 
         body = body.push(named("Sign in with", style::segments(keys)));
     }
     body = body.push(named("Key folders", key_folders(form, folders)));
-    let buttons = row![quiet("Cancel", Message::Escape), main("Connect", Message::SubmitSsh)];
-    modal(parts(body, footer(note(form.error.as_deref(), "Passwords are never saved."), buttons)), WIDTH)
+    let copying = edited.and_then(|workspace| workspace.remote.as_ref()).is_some_and(|remote| !remote.transfers.is_empty());
+    let connected = edited.and_then(|workspace| workspace.tabs.as_ref()).is_some_and(|tabs| tabs.iter().any(|tab| tab.failed.is_none()));
+    let hint = match (copying, connected) {
+        (true, _) => "Saving ends the copying of files.",
+        (false, true) => "Open terminals stay connected as they are.",
+        (false, false) => "Passwords are never saved.",
+    };
+    let buttons = row![quiet("Cancel", Message::Escape), main(if edited.is_some() { SAVE } else { "Connect" }, Message::SubmitSsh)];
+    modal(parts(body, footer(note(form.error.as_deref(), hint), buttons)), WIDTH)
 }

@@ -339,9 +339,11 @@ impl App {
             Message::BrowseFolder => return self.browse_folder(),
             Message::FolderPicked(result) => self.folder_picked(result),
             Message::SubmitWorkspace => self.submit_workspace(),
-            Message::SshTargetChanged(target) => {
+            Message::EditSsh(id) => return self.edit_ssh(id),
+            Message::SshTargetChanged(target) => self.ssh_target_changed(target),
+            Message::SshUserChanged(user) => {
                 if let Some(form) = &mut self.ssh_form {
-                    form.target = target;
+                    form.user = user;
                     form.error = None;
                 }
             }

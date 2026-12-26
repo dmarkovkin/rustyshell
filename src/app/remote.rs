@@ -535,6 +535,19 @@ impl App {
 }
 
 impl RemotePanel {
+    /// Makes it the panel of another server. What it copied ends.
+    pub(super) fn start_anew(&mut self) {
+        let old = std::mem::take(self);
+        self.open = old.open;
+        self.downloads.clone_from(&old.downloads);
+        // Answers to what the old one asked must not be taken for answers of the new server.
+        self.request = old.request + 1;
+        self.next_transfer = old.next_transfer;
+        self.viewer.request = old.viewer.request;
+        #[cfg(test)]
+        self.server.clone_from(&old.server);
+    }
+
     /// Takes the front transfer away.
     fn end_transfer(&mut self) -> Option<Request> {
         let front = self.transfers.pop_front()?;

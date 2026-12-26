@@ -54,6 +54,9 @@ pub enum Message {
     FolderPicked(Result<Option<PathBuf>, String>),
     SubmitWorkspace,
     StartAddSsh,
+    /// Opens the form that changes a bookmark.
+    EditSsh(u64),
+    SshUserChanged(String),
     SshTargetChanged(String),
     SubmitSsh,
     SshKey(Option<PathBuf>),
