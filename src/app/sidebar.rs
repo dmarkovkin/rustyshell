@@ -265,7 +265,7 @@ fn tab_row<'a>(tab: &'a Tab, alike: bool, state: &SidebarState<'a>) -> Element<'
                 _ if tab.is_past() => FAINT,
                 _ => TEXT,
             };
-            let mut title = row![line_text(tab.label(), TEXT_SIZE, color)].spacing(6).align_y(Alignment::Center);
+            let mut title = row![].push(tab.admin.then(|| icon(Icon::AdminShield, SMALL, MUTED))).push(line_text(tab.label(), TEXT_SIZE, color)).spacing(6).align_y(Alignment::Center);
             if alike {
                 title = row![line_text(id.to_string(), SMALL_TEXT_SIZE, FAINT), title].spacing(6).align_y(Alignment::Center);
             }

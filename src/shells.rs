@@ -64,7 +64,8 @@ pub struct ShellOption {
     pub command: ShellCommand,
 }
 
-fn in_path(program: &str) -> Option<PathBuf> {
+/// The program as the folders of `PATH` have it.
+pub fn in_path(program: &str) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     std::env::split_paths(&paths).map(|folder| folder.join(program)).find(|candidate| candidate.is_file())
 }

@@ -8,6 +8,7 @@ use super::add_dialogs::{ssh_dialog, workspace_dialog};
 use super::commands_view::commands_dialog;
 use super::env_dialog::env_dialog;
 use super::file_panel::{PanelState, file_panel};
+use super::shell_menu::sudo_window;
 use super::git_dialogs::{branch_dialog, commit_dialog, keys_dialog, push_question};
 use super::pane_frame::{HAIRLINE, PaneFrame};
 use super::groups::ItemMenu;
@@ -142,6 +143,8 @@ impl App {
             Some(level_question(workspace, level))
         } else if let Some(workspace) = self.push_question.and_then(find) {
             Some(push_question(workspace))
+        } else if let Some(problem) = self.sudo_problem {
+            Some(sudo_window(problem))
         } else if let Some(id) = self.link_dialog {
             self.link_window(id)
         } else if let Some(settings) = &self.settings {

@@ -355,16 +355,22 @@ fn scheme_in(answer: &str) -> Option<u32> {
 /// What the user chose for applications in Windows' settings.
 #[cfg(windows)]
 fn windows_uses_light() -> Option<bool> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let personalize = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    registry_number(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, personalize, "AppsUseLightTheme").map(|value| value != 0)
+}
+
+/// A number from Windows' registry.
+#[cfg(windows)]
+pub fn registry_number(root: windows_sys::Win32::System::Registry::HKEY, key: &str, name: &str) -> Option<u32> {
+    use windows_sys::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let name = wide("AppsUseLightTheme");
+    let (key, name) = (wide(key), wide(name));
     let (mut value, mut size) = (0u32, size_of::<u32>() as u32);
     // SAFETY: both names end with a zero, and `size` tells how much `value` can take.
     let status = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut value).cast(), &raw mut size)
+        RegGetValueW(root, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut value).cast(), &raw mut size)
     };
-    (status == 0).then_some(value != 0)
+    (status == 0).then_some(value)
 }
 
 /// WCAG contrast between two colors, 1 to 21.

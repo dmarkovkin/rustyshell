@@ -91,6 +91,8 @@ pub struct Tab {
     failed: Option<i32>,
     /// It gives `ssh-agent` a key rather than connect to the bookmark's server.
     adds_key: bool,
+    /// Its shell has an administrator's rights.
+    admin: bool,
     /// Where its `ssh` offers its connection to the file panel.
     socket: Option<PathBuf>,
     /// The ports its `ssh` forwards.
@@ -260,6 +262,8 @@ pub struct App {
     groups: Vec<WorkspaceGroup>,
     /// The shells the top bar offers for a new terminal, while its menu is open.
     shell_menu: Option<Vec<shell_menu::ShellItem>>,
+    /// Why `sudo` opens no terminal, while the window that says so is open.
+    sudo_problem: Option<crate::sudo::Problem>,
     files_open: bool,
     next_workspace: u64,
     sandbox_read_only: Vec<PathBuf>,
@@ -402,6 +406,7 @@ impl App {
             item_menu: None,
             groups,
             shell_menu: None,
+            sudo_problem: None,
             files_open: false,
             next_workspace: next_workspace.max(highest_id + 1),
             sandbox_read_only,
@@ -454,6 +459,7 @@ impl App {
             && self.item_menu.is_none()
             && self.level_change.is_none()
             && self.push_question.is_none()
+            && self.sudo_problem.is_none()
             && self.approvals.is_empty()
             && !self.window.confirming_close;
         let forms_closed = self.add_form.is_none() && self.ssh_form.is_none() && dialogs_closed;

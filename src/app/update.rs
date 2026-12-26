@@ -279,6 +279,13 @@ impl App {
                 self.close_forms();
                 self.open_terminal(Launch { program: Some((shell.program, shell.args)), ..Launch::default() });
             }
+            Message::NewAdminTab(shell) => self.open_as_administrator(&shell),
+            Message::OpenSudoSettings => {
+                self.close_forms();
+                if let Err(error) = crate::sudo::open_settings() {
+                    self.notice = Some(format!("Cannot open the settings: {error}"));
+                }
+            }
             Message::ToggleShellMenu => self.toggle_shell_menu(),
             Message::ChooseShell => return self.open_shell_settings(),
             Message::NewTabIn(id) => {

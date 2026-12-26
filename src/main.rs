@@ -33,6 +33,7 @@ mod ssh;
 mod ssh_agent;
 mod ssh_config;
 mod store;
+mod sudo;
 mod tabs;
 mod terminal;
 mod tile;

@@ -81,7 +81,7 @@ fn title<'a>(state: BarState<'a>, narrow: bool) -> Element<'a, Message> {
         }
     }
     if let Some(tab) = tab {
-        line = line.push((!narrow).then(|| plain_text("/", TEXT_SIZE, FAINT))).push(mark(tab.status(), marks::SIZE)).push(plain_text(tab.label(), TEXT_SIZE, BRIGHT).font(SEMIBOLD));
+        line = line.push((!narrow).then(|| plain_text("/", TEXT_SIZE, FAINT))).push(mark(tab.status(), marks::SIZE)).push(tab.admin.then(|| icon(Icon::AdminShield, SMALL, MUTED))).push(plain_text(tab.label(), TEXT_SIZE, BRIGHT).font(SEMIBOLD));
     }
     if let Some(notice) = state.notice {
         // The bar may be too short for the reason, which then shows whole on hover.

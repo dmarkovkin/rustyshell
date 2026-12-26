@@ -53,6 +53,10 @@ pub enum Icon {
     Check,
     /// The isolation level.
     Shield,
+    /// A program with the shield Windows marks an administrator's rights with.
+    Admin,
+    /// That shield alone.
+    AdminShield,
     Gear,
     /// Joins terminals into a link channel.
     Link,
@@ -290,6 +294,12 @@ fn shape(icon: Icon) -> Path {
             round(b, &[(2.8, 5.6), (10.4, 5.6), (10.4, 13.2), (2.8, 13.2)], true);
             round(b, &[(5.8, 2.8), (13.2, 2.8), (13.2, 10.2)], false);
         }
+        // The window leaves room for the shield, which has colors of its own.
+        Icon::Admin => {
+            line(b, &[(5.6, 12.4), (3.2, 12.4), (1.8, 11.0), (1.8, 4.0), (3.2, 2.6), (12.0, 2.6), (13.4, 4.0), (13.4, 5.2)]);
+            line(b, &[(1.8, 5.6), (7.0, 5.6)]);
+        }
+        Icon::AdminShield => {}
         Icon::Shield => {
             b.move_to(Point::new(8.0, 1.9));
             b.line_to(Point::new(13.0, 3.8));
@@ -300,6 +310,30 @@ fn shape(icon: Icon) -> Path {
             b.close();
         }
     })
+}
+
+/// The shield of Windows' own questions about an administrator: blue and yellow by quarters.
+fn admin_shield(frame: &mut Frame, (x, y): (f32, f32), scale: f32) {
+    const BLUE: Color = Color::from_rgb(0.20, 0.52, 0.90);
+    const YELLOW: Color = Color::from_rgb(0.96, 0.77, 0.24);
+    let at = |dx: f32, dy: f32| Point::new(x + dx * scale, y + dy * scale);
+    for (side, above, below) in [(-1.0, BLUE, YELLOW), (1.0, YELLOW, BLUE)] {
+        let upper = Path::new(|b| {
+            b.move_to(at(0.0, -5.2));
+            b.line_to(at(side * 4.6, -3.6));
+            b.line_to(at(side * 4.6, 0.0));
+            b.line_to(at(0.0, 0.0));
+            b.close();
+        });
+        let lower = Path::new(|b| {
+            b.move_to(at(0.0, 0.0));
+            b.line_to(at(side * 4.6, 0.0));
+            b.bezier_curve_to(at(side * 4.4, 2.8), at(side * 2.6, 4.5), at(0.0, 5.6));
+            b.close();
+        });
+        frame.fill(&upper, above);
+        frame.fill(&lower, below);
+    }
 }
 
 /// What an icon's picture depends on: the icon, its color and its size in bits.
@@ -343,6 +377,11 @@ pub fn picture(icon: Icon, size: Size, color: Color, renderer: &Renderer) -> Geo
                 .with_line_cap(LineCap::Round)
                 .with_line_join(LineJoin::Round);
             frame.stroke(&shape(icon), stroke);
+            match icon {
+                Icon::Admin => admin_shield(frame, (11.0, 10.6), 0.8),
+                Icon::AdminShield => admin_shield(frame, (8.0, 8.0), 1.2),
+                _ => {}
+            }
         })
     })
 }

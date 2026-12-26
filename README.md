@@ -38,7 +38,7 @@ To open a specific program instead of your shell, use `rustyshell -e vim`.
 
 1. Click `+` next to **Workspaces** and choose a project folder.
 2. Choose an isolation level. `Sandbox` is selected by default where sandboxes are available.
-3. Open more terminals with Ctrl+Shift+T or the `+` at the left of the top bar. The arrow beside it opens one with another shell. Then show the project's files with Ctrl+Shift+E.
+3. Open more terminals with Ctrl+Shift+T or the `+` at the left of the top bar. The arrow beside it opens one with another shell. On Windows, the shield beside a shell opens it [as administrator](#administrator-terminals). Then show the project's files with Ctrl+Shift+E.
 
 Your workspaces and settings are saved between launches. Terminals keep running while you work in another workspace, and end when you quit.
 
@@ -102,6 +102,14 @@ If the workspace is a git repository, the sidebar shows its branch, the number o
 In the commit window you choose which files to include. Git commands run in a new terminal, so you can see their output and answer their prompts. They use the workspace's isolation level.
 
 Sandboxes are separated from your own SSH keys. To use git over SSH in a sandbox, click the key icon below the changes to create or import a key. Any program in the sandbox can read it, so a read-only deploy key is the safest choice.
+
+## Administrator terminals
+
+On Windows, click the arrow beside `+` in the top bar, then the shield beside a shell. rustyshell starts it with `sudo`, for example `sudo powershell`, and marks the terminal with the same shield.
+
+You need Windows 11 24H2 or newer, and Windows asks you to confirm. `sudo` is off in Windows at first: turn on **Enable sudo** in the settings for developers and choose **Inline**. rustyshell offers to open that page.
+
+The shields show only in workspaces with the `Full` isolation level, as an administrator could leave any sandbox.
 
 ## SSH
 

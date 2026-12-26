@@ -120,6 +120,7 @@ impl App {
         self.push_question = None;
         self.item_menu = None;
         self.shell_menu = None;
+        self.sudo_problem = None;
         self.env_dialog = None;
         self.access_dialog = None;
         self.commit_dialog = None;

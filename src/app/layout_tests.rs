@@ -101,6 +101,63 @@ fn the_top_bar_opens_a_terminal_with_the_default_shell_or_another() {
     assert_eq!(app.active_tabs().expect("tabs").active().shell, name);
 }
 
+/// The menu with one more shell, whether or not this system has `sudo`.
+fn with_admin_shell(app: &mut App) -> crate::shells::ShellCommand {
+    let shell = crate::shells::ShellCommand { program: "/opt/nu".to_owned(), args: Vec::new() };
+    let _ = app.update(Message::ToggleShellMenu);
+    app.shell_menu.as_mut().expect("menu").push(super::super::shell_menu::ShellItem { name: "nu".to_owned(), command: Some(shell.clone()), admin: Some(shell.clone()) });
+    shell
+}
+
+#[test]
+fn the_shield_beside_a_shell_opens_it_as_an_administrator() {
+    use super::super::shell_menu::admin_id;
+    let mut app = app("cat");
+    let shell = with_admin_shell(&mut app);
+    // The message itself is not sent on: it would ask for this computer's password.
+    let messages = collect(&app, |ui| {
+        ui.click(admin_id("nu")).expect("the shield");
+    });
+    assert!(matches!(&messages[..], [Message::NewAdminTab(asked)] if *asked == shell), "{messages:?}");
+    let messages = collect(&app, |ui| {
+        ui.click("nu").expect("the shell itself");
+    });
+    assert!(matches!(&messages[..], [Message::NewTabWith(_)]), "{messages:?}");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn only_windows_offers_an_administrator() {
+    let mut app = app("cat");
+    let _ = app.update(Message::ToggleShellMenu);
+    assert!(app.shell_menu.as_ref().expect("menu").iter().all(|item| item.admin.is_none()));
+}
+
+#[test]
+fn a_sandbox_opens_nothing_as_an_administrator() {
+    let mut app = app("cat");
+    app.workspaces[0].record.isolation = crate::sandbox::Isolation::Sandbox;
+    let _ = app.update(Message::ToggleShellMenu);
+    assert!(app.shell_menu.as_ref().expect("menu").iter().all(|item| item.admin.is_none()));
+    let shell = crate::shells::ShellCommand { program: "sh".to_owned(), args: Vec::new() };
+    let _ = app.update(Message::NewAdminTab(shell));
+    assert_eq!(app.active_tabs().expect("tabs").iter().count(), 1);
+}
+
+#[test]
+fn a_sudo_that_is_turned_off_leads_to_the_settings() {
+    use super::super::shell_menu::WINDOWS_SETTINGS;
+    use crate::sudo::Problem;
+    let mut app = app("cat");
+    for (problem, words, settings) in [(Problem::Off, "sudo is turned off in Windows.", true), (Problem::NotInline, "sudo is not set to run in the same window.", true), (Problem::Forbidden, "Ask the administrator of this computer.", false)] {
+        app.sudo_problem = Some(problem);
+        ui(&app).find(words).expect("the reason");
+        assert_eq!(ui(&app).find(WINDOWS_SETTINGS).is_ok(), settings);
+        let _ = app.update(Message::Escape);
+        assert_eq!(app.sudo_problem, None);
+    }
+}
+
 #[test]
 fn the_menu_of_shells_closes_with_a_click_elsewhere_and_leads_to_the_settings() {
     let mut app = app("cat");

@@ -24,6 +24,10 @@ pub enum Message {
     NewTab,
     /// Opens a terminal with a shell other than the default.
     NewTabWith(crate::shells::ShellCommand),
+    /// Opens a terminal with this shell and an administrator's rights.
+    NewAdminTab(crate::shells::ShellCommand),
+    /// Opens the settings of Windows where `sudo` is turned on.
+    OpenSudoSettings,
     ToggleShellMenu,
     /// Opens the settings at the default shell.
     ChooseShell,

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::{App, Tab};
 use crate::sandbox::{self, Isolation, LinkMount, Policy};
+use crate::shells::ShellCommand;
 use crate::ssh::{Extras, SshBookmark};
 use crate::ssh_config::SshConfig;
 use crate::store::WorkspaceRecord;
@@ -108,6 +109,32 @@ impl App {
         self.show_terminal(index, tab);
     }
 
+    /// Opens a terminal whose shell `sudo` starts. A sandbox has no such thing: an
+    /// administrator's rights would lead out of it.
+    pub(super) fn open_as_administrator(&mut self, shell: &ShellCommand) {
+        self.close_forms();
+        let Some(index) = self.active else { return };
+        let record = &self.workspaces[index].record;
+        if record.ssh.is_some() || record.isolation != Isolation::Full {
+            return;
+        }
+        let Some(sudo) = crate::sudo::program() else {
+            self.notice = Some("There is no sudo on this system.".to_owned());
+            return;
+        };
+        if let Some(problem) = crate::sudo::problem(&sudo) {
+            self.sudo_problem = Some(problem);
+            return;
+        }
+        let command = crate::sudo::as_administrator(&sudo, shell);
+        let Some(mut tab) = self.start_terminal(index, Launch { program: Some((command.program, command.args)), ..Launch::default() }, None) else { return };
+        tab.admin = true;
+        // Until the shell names itself. Git's commands are never typed into a shell of this name.
+        tab.shell = format!("sudo {}", super::shell_menu::stem(&shell.program));
+        tab.title.clone_from(&tab.shell);
+        self.show_terminal(index, tab);
+    }
+
     fn show_terminal(&mut self, index: usize, tab: Tab) {
         match &mut self.workspaces[index].tabs {
             Some(tabs) => tabs.push(tab),
@@ -207,7 +234,7 @@ impl App {
                 let title = self.workspaces[index].record.ssh.as_ref().map(SshBookmark::label);
                 // Until the program names itself, the tab shows the shell.
                 let title = title.unwrap_or_else(|| shell.clone());
-                Some(Tab { id, title, name: None, commands: Default::default(), shell, failed: None, adds_key: adds.is_some(), socket: extras.socket, ports: extras.forwards, busy: false, asked: 0, typed: crate::usage::now_millis(), since: std::time::Instant::now(), terminal })
+                Some(Tab { id, title, name: None, commands: Default::default(), shell, failed: None, adds_key: adds.is_some(), admin: false, socket: extras.socket, ports: extras.forwards, busy: false, asked: 0, typed: crate::usage::now_millis(), since: std::time::Instant::now(), terminal })
             }
             Err(error) => {
                 self.hub.remove(id);
