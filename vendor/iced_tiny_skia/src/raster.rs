@@ -126,8 +126,9 @@ fn copy(
         return false;
     }
 
-    // The clip mask covers the pixels whose centers lie inside the clip bounds.
-    let first = |start: f32| (start - 0.5).ceil() as i64;
+    // The clip mask covers the pixels whose centers lie inside the clip bounds, without the one
+    // whose center lies on the edge they start at.
+    let first = |start: f32| (start + 0.5).floor() as i64;
     let left = (x.round() as i64).max(first(clip_bounds.x)).max(0);
     let top = (y.round() as i64).max(first(clip_bounds.y)).max(0);
     let right = (x.round() as i64 + image.width() as i64)

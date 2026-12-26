@@ -597,6 +597,9 @@ mod remote;
 #[path = "group_tests.rs"]
 mod groups;
 
+#[path = "redraw_tests.rs"]
+mod redraw;
+
 fn interrupts(messages: &[Message]) -> bool {
     messages.iter().any(|message| matches!(message, Message::View(Action::Input(bytes)) if bytes == b"\x03"))
 }

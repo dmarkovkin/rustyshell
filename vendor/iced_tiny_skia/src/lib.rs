@@ -77,7 +77,7 @@ impl Renderer {
         self.layers.flush();
 
         for &damage_bounds in damage {
-            let damage_bounds = damage_bounds * scale_factor;
+            let damage_bounds = whole_pixels(damage_bounds * scale_factor);
 
             let path = tiny_skia::PathBuilder::from_rect(
                 tiny_skia::Rect::from_xywh(
@@ -110,6 +110,14 @@ impl Renderer {
                 else {
                     continue;
                 };
+
+                // The pixels the clip mask covers, so that a shape reaching past them is cut
+                // whether or not the damage cuts it elsewhere.
+                let layer_bounds = nearest_pixels(layer_bounds);
+
+                if layer_bounds.width < 1.0 || layer_bounds.height < 1.0 {
+                    continue;
+                }
 
                 engine::adjust_clip_mask(clip_mask, layer_bounds);
 
@@ -196,6 +204,33 @@ impl Renderer {
         }
 
         self.engine.trim();
+    }
+}
+
+/// The whole pixels an area touches. Upstream left its edges between pixels, where an image, a
+/// shape and the background each rounded them their own way, so a row of what lies below a
+/// window showed through it.
+fn whole_pixels(area: Rectangle) -> Rectangle {
+    let (left, top) = (area.x.floor(), area.y.floor());
+
+    Rectangle {
+        x: left,
+        y: top,
+        width: (area.x + area.width).ceil() - left,
+        height: (area.y + area.height).ceil() - top,
+    }
+}
+
+/// An area with its edges moved to the nearest whole pixels.
+fn nearest_pixels(area: Rectangle) -> Rectangle {
+    let round = |edge: f32| (edge + 0.5).floor();
+    let (left, top) = (round(area.x), round(area.y));
+
+    Rectangle {
+        x: left,
+        y: top,
+        width: round(area.x + area.width) - left,
+        height: round(area.y + area.height) - top,
     }
 }
 

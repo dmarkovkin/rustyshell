@@ -3,6 +3,8 @@
 //! It opens below what it belongs to, moves aside to stay inside the application's window, and
 //! closes with Escape or a click elsewhere, which does nothing else.
 
+use std::cell::RefCell;
+
 use iced::advanced::layout::{self, Layout, Limits, Node};
 use iced::advanced::overlay::{self, Overlay};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -99,19 +101,34 @@ impl Widget<Message, Theme, Renderer> for Popover<'_> {
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let mut parts = self.parts.iter_mut().zip(tree.children.iter_mut());
         let (base, base_tree) = parts.next()?;
-        let below = base.as_widget_mut().overlay(base_tree, layout, renderer, viewport, translation);
+        let Some((content, tree)) = parts.next() else {
+            return base.as_widget_mut().overlay(base_tree, layout, renderer, viewport, translation);
+        };
+        // The hint of the button that opened the window would lie where the window does.
         let anchor = layout.bounds() + translation;
-        let window = parts.next().map(|(content, tree)| overlay::Element::new(Box::new(Window { content, tree, anchor })));
-        let shown: Vec<_> = below.into_iter().chain(window).collect();
-        (!shown.is_empty()).then(|| overlay::Group::with_children(shown).overlay())
+        Some(overlay::Element::new(Box::new(Window { shown: RefCell::new((content, tree)), anchor })))
     }
 }
 
+/// The open window, and over it what its own content shows, such as the hint of a button. The
+/// two are one overlay: were the hint nested in the window, iced would ask only the hint for the
+/// cursor's shape, and what lies below them both would answer.
 struct Window<'a, 'b> {
-    content: &'b mut Element<'a, Message>,
-    tree: &'b mut Tree,
+    /// Asking for what the content shows over itself takes it mutably, also while drawing.
+    shown: RefCell<(&'b mut Element<'a, Message>, &'b mut Tree)>,
     /// What the window belongs to.
     anchor: Rectangle,
+}
+
+/// The window's own layout, and that of what it shows over itself.
+fn layouts(layout: Layout<'_>) -> (Layout<'_>, Option<Layout<'_>>) {
+    let mut children = layout.children();
+    (children.next().expect("the window's layout"), children.next())
+}
+
+/// What the content of a window shows over it.
+fn over<'c>(content: &'c mut Element<'_, Message>, tree: &'c mut Tree, window: Layout<'c>, renderer: &Renderer) -> Option<overlay::Nested<'c, Message, Theme, Renderer>> {
+    content.as_widget_mut().overlay(tree, window, renderer, &window.bounds(), Vector::ZERO).map(overlay::Nested::new)
 }
 
 /// Where a window of `size` goes: below its anchor and in line with it, moved to fit.
@@ -122,30 +139,59 @@ fn place(anchor: Rectangle, size: Size, within: Size) -> Point {
 
 impl Overlay<Message, Theme, Renderer> for Window<'_, '_> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> Node {
+        let (content, tree) = self.shown.get_mut();
         let whole = bounds.height - 2.0 * SPACE;
         let below = bounds.height - self.anchor.y - self.anchor.height - 2.0 * SPACE;
         let height = if below >= ENOUGH_HEIGHT { below.min(whole) } else { whole };
         let limits = layout::Limits::new(Size::ZERO, Size::new((bounds.width - 2.0 * SPACE).max(0.0), height.max(0.0)));
-        let node = self.content.as_widget_mut().layout(self.tree, renderer, &limits);
+        let node = content.as_widget_mut().layout(tree, renderer, &limits);
         let at = place(self.anchor, node.size(), bounds);
-        node.move_to(at)
+        let window = node.move_to(at);
+        let over = over(content, tree, Layout::new(&window), renderer).map(|mut over| over.layout(renderer, bounds));
+        Node::with_children(bounds, std::iter::once(window).chain(over).collect())
     }
 
     fn draw(&self, renderer: &mut Renderer, theme: &Theme, style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor) {
-        self.content.as_widget().draw(self.tree, renderer, theme, style, layout, cursor, &layout.bounds());
+        let (content, tree) = &mut *self.shown.borrow_mut();
+        let (window, over_layout) = layouts(layout);
+        // A layer of its own, as the texts of one layer lie over all of its grounds. It is larger
+        // than the window, whose smooth edge it would cut.
+        renderer::Renderer::with_layer(renderer, layout.bounds(), |renderer| {
+            content.as_widget().draw(tree, renderer, theme, style, window, cursor, &window.bounds());
+        });
+        if let Some((mut over, layout)) = over(content, tree, window, renderer).zip(over_layout) {
+            over.draw(renderer, theme, style, layout, cursor);
+        }
     }
 
     fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        self.content.as_widget_mut().operate(self.tree, layout, renderer, operation);
+        let (content, tree) = self.shown.get_mut();
+        let (window, over_layout) = layouts(layout);
+        content.as_widget_mut().operate(tree, window, renderer, operation);
+        if let Some((mut over, layout)) = over(content, tree, window, renderer).zip(over_layout) {
+            over.operate(layout, renderer, operation);
+        }
     }
 
     fn update(&mut self, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>) {
-        self.content.as_widget_mut().update(self.tree, event, layout, cursor, renderer, clipboard, shell, &layout.bounds());
+        let (content, tree) = self.shown.get_mut();
+        let (window, over_layout) = layouts(layout);
+        let mut inside = cursor;
+        if let Some((mut over, layout)) = over(content, tree, window, renderer).zip(over_layout) {
+            over.update(event, layout, cursor, renderer, clipboard, shell);
+            if over.mouse_interaction(layout, cursor, renderer) != mouse::Interaction::None {
+                inside = mouse::Cursor::Unavailable;
+            }
+        }
+        if shell.is_event_captured() {
+            return;
+        }
+        content.as_widget_mut().update(tree, event, window, inside, renderer, clipboard, shell, &window.bounds());
         if shell.is_event_captured() {
             return;
         }
         let closes = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) => !cursor.is_over(layout.bounds()),
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => !cursor.is_over(window.bounds()),
             Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(Named::Escape), .. }) => true,
             _ => false,
         };
@@ -157,16 +203,24 @@ impl Overlay<Message, Theme, Renderer> for Window<'_, '_> {
     }
 
     fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer) -> mouse::Interaction {
-        if !cursor.is_over(layout.bounds()) {
+        let (content, tree) = &mut *self.shown.borrow_mut();
+        let (window, over_layout) = layouts(layout);
+        if let Some((mut over, layout)) = over(content, tree, window, renderer).zip(over_layout) {
+            let above = over.mouse_interaction(layout, cursor, renderer);
+            if above != mouse::Interaction::None {
+                return above;
+            }
+        }
+        if !cursor.is_over(window.bounds()) {
             return mouse::Interaction::None;
         }
         // Anything but `None` keeps what lies below from taking the cursor.
-        let inside = self.content.as_widget().mouse_interaction(self.tree, layout, cursor, &layout.bounds(), renderer);
-        inside.max(mouse::Interaction::Idle)
+        content.as_widget().mouse_interaction(tree, window, cursor, &window.bounds(), renderer).max(mouse::Interaction::Idle)
     }
 
-    fn overlay<'c>(&'c mut self, layout: Layout<'c>, renderer: &Renderer) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
-        self.content.as_widget_mut().overlay(self.tree, layout, renderer, &layout.bounds(), Vector::ZERO)
+    /// Over the hints of the buttons beside the one it belongs to.
+    fn index(&self) -> f32 {
+        2.0
     }
 }
 

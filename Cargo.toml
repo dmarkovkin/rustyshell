@@ -29,6 +29,8 @@ lto = false
 
 [dev-dependencies]
 iced_test = "0.14"
+iced_tiny_skia = "0.14"
+tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
 
 # Unix sockets for the link channel; Windows has them since 10, the standard library does not.
 [target.'cfg(windows)'.dependencies]
