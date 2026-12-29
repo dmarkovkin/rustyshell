@@ -8970,7 +8970,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  rustyshell 0.2.3
+  rustyshell 0.2.4
 --------------------------------------------------------------------------------
 
 MIT License
