@@ -237,7 +237,7 @@ scripts/third-party-licenses.sh     # update the license list after changing the
 
 The license script needs `cargo-about`: `cargo install cargo-about --locked --features cli`.
 
-CI checks every push and pull request on Linux and Windows. To publish a release, set the version in `Cargo.toml`, update the license list, commit, and push a matching tag. CI then creates the release with the Linux and Windows builds:
+CI checks every push and pull request on Linux and Windows. To publish a release, set the version in `Cargo.toml`, update the license list, commit and push. Once CI on `main` is green for that commit, push a matching tag. The release then gets the Linux and Windows packages that CI has already built and tested:
 
 ```sh
 git tag v1.2.3

@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -12,7 +11,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -98,38 +97,9 @@ jobs:
           (cd target && 7z a -tzip "$name.zip" "$name" > /dev/null)
           echo "PACKAGE=target/$name.zip" >> "$GITHUB_ENV"
 
+      # release.yml publishes these files as they are.
       - uses: actions/upload-artifact@v4
         with:
           name: rustyshell-${{ runner.os }}
           path: ${{ env.PACKAGE }}
           if-no-files-found: error
-
-  release:
-    name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Check the tag against Cargo.toml
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, but Cargo.toml has $version"; exit 1; }
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS
-
-      # A published release takes no more files here, as releases are immutable. Given the files,
-      # gh makes a draft, uploads them and only then publishes it.
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

@@ -1,0 +1,50 @@
+name: Release
+
+# Publishes the packages that CI built and tested for the tagged commit on the main branch, so a
+# tag is pushed once CI is done there. If it came too early, run this again after CI.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::Tag $GITHUB_REF_NAME, but Cargo.toml has $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Only pushes to main: a pull request's run may have built something else than this commit.
+      - name: Get the packages from CI
+        run: |
+          commit=$(git rev-parse HEAD)
+          run=$(gh run list --workflow ci.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$run" || { echo "::error::CI has not succeeded for $commit. Run this again once it has."; exit 1; }
+          echo "Packages of run $run"
+          gh run download "$run" --name rustyshell-Linux --name rustyshell-Windows --dir packages
+          mkdir dist
+          find packages -type f -exec mv {} dist/ \;
+          for package in "rustyshell-$VERSION-x86_64-linux.tar.gz" "rustyshell-$VERSION-x86_64-windows.zip"; do
+            test -f "dist/$package" || { echo "::error::CI made no $package"; exit 1; }
+          done
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+
+      # A published release takes no more files here, as releases are immutable. Given the files,
+      # gh makes a draft, uploads them and only then publishes it.
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
