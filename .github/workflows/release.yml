@@ -15,30 +15,37 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       actions: read
+      attestations: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the tag against Cargo.toml
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::Tag $GITHUB_REF_NAME, but Cargo.toml has $version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       # Only pushes to main: a pull request's run may have built something else than this commit.
       - name: Get the packages from CI
         run: |
-          commit=$(git rev-parse HEAD)
-          run=$(gh run list --workflow ci.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          test -n "$run" || { echo "::error::CI has not succeeded for $commit. Run this again once it has."; exit 1; }
+          run=$(gh run list --workflow ci.yml --branch main --event push --commit "$COMMIT" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          test -n "$run" || { echo "::error::CI has not succeeded for $COMMIT. Run this again once it has."; exit 1; }
           echo "Packages of run $run"
           gh run download "$run" --name rustyshell-Linux --name rustyshell-Windows --dir packages
           mkdir dist
           find packages -type f -exec mv {} dist/ \;
           for package in "rustyshell-$VERSION-x86_64-linux.tar.gz" "rustyshell-$VERSION-x86_64-windows.zip"; do
             test -f "dist/$package" || { echo "::error::CI made no $package"; exit 1; }
+          done
+
+      - name: Check that CI signed them
+        run: |
+          for package in dist/*; do
+            gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" --source-ref refs/heads/main --source-digest "$COMMIT"
           done
 
       - name: Checksums

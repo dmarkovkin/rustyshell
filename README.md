@@ -25,6 +25,8 @@ Download the latest build from the [Releases](https://github.com/dmarkovkin/rust
 
 **Windows (x86_64).** Unpack the `.zip` and run `rustyshell.exe`. The git tools use [Git for Windows](https://git-scm.com/download/win).
 
+Packages of versions after 0.2.4 are signed by CI. To check that one was built from this repository, run `gh attestation verify <package> --repo dmarkovkin/rustyshell` with the [GitHub CLI](https://cli.github.com).
+
 **From source.** With a stable Rust toolchain:
 
 ```sh
