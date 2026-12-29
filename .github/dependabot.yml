@@ -1,0 +1,14 @@
+# The actions of the workflows are pinned to commits, which nothing else would ever move on.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A bad release is usually found out and withdrawn within days.
+    cooldown:
+      default-days: 7
+    # One pull request for all of them.
+    groups:
+      actions:
+        patterns: ["*"]
