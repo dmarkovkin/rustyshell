@@ -39,6 +39,8 @@ pub struct Channel {
     open: Mutex<Option<Open>>,
     /// Apart from the session, which is taken while it works.
     killer: Mutex<Option<Killer>>,
+    /// Set for good: no session opens here any more.
+    ended: Arc<AtomicBool>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,7 +64,7 @@ impl Channel {
     fn work<T>(self: &Arc<Self>, opener: &Opener, cancel: &Arc<AtomicBool>, again: bool, mut work: impl FnMut(&mut Session) -> Result<T, Error>) -> Result<T, Error> {
         let mut open = lock(&self.open);
         loop {
-            if cancel.load(Ordering::Acquire) {
+            if cancel.load(Ordering::Acquire) || self.ended.load(Ordering::Acquire) {
                 return Err(Error::Cancelled);
             }
             let rested = again && open.is_some();
@@ -70,15 +72,24 @@ impl Channel {
                 Some(current) => current,
                 none => {
                     let Opening { command, shared } = opener();
-                    let session = Session::start(command)?;
+                    let session = Session::start(command, self.ended.clone())?;
                     *lock(&self.killer) = session.killer();
                     self.close_after_rest();
                     none.insert(Open { session, used: Instant::now(), rest: if shared { REST_SHARED } else { REST_OWN } })
                 }
             };
+            // From here on whoever ends the channel finds the program to end.
+            if self.ended.load(Ordering::Acquire) {
+                self.close(&mut open);
+                return Err(Error::Cancelled);
+            }
             current.session.cancelled_by(cancel.clone());
             let result = work(&mut current.session);
             current.used = Instant::now();
+            if self.ended.load(Ordering::Acquire) {
+                self.close(&mut open);
+                return result;
+            }
             let Err(error) = &result else { return result };
             if error.ends_session() {
                 self.close(&mut open);
@@ -87,6 +98,20 @@ impl Channel {
                 }
             }
             return result;
+        }
+    }
+
+    /// Closes the session, and lets no other one open. Work under way is cut off, after a moment
+    /// to `tidy` up what it leaves on the server.
+    pub fn end(self: &Arc<Self>, tidy: bool) {
+        self.ended.store(true, Ordering::Release);
+        if let Ok(mut open) = self.open.try_lock() {
+            self.close(&mut open);
+        } else if tidy {
+            let channel = self.clone();
+            self.cut_off_later(move || channel.open.try_lock().is_ok());
+        } else if let Some(killer) = &*lock(&self.killer) {
+            killer.kill();
         }
     }
 

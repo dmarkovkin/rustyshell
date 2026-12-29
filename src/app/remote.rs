@@ -18,7 +18,7 @@ use crate::sftp::channel::{Channel, Opener};
 use crate::sftp::process::needs_key;
 use crate::sftp::transfer::{self, Outcome, Plan, Progress, Request};
 use crate::sftp::tree::{Click, RemoteTree};
-use crate::sftp::{Error, Listing, RemotePath};
+use crate::sftp::{Error, Listing, RemotePath, Session};
 use crate::ssh_agent::{self, Offer};
 
 /// Folders as they were read, or why they were not.
@@ -35,6 +35,10 @@ pub struct Problem {
 pub enum RemoteMessage {
     /// Reads what is shown again, or signs in again after that failed.
     Refresh,
+    /// Closes the panel's session with the server until the user connects again.
+    Disconnect,
+    /// Opens a new session, in place of the one there may be, and shows the same folder.
+    Reconnect,
     /// The folder asked for, which the panel then shows.
     Opened { workspace: u64, request: u64, result: Result<(RemotePath, Listing), Problem> },
     /// Starts the `ssh-agent` of Windows.
@@ -42,7 +46,7 @@ pub enum RemoteMessage {
     AgentTurnedOn { workspace: u64, result: Result<bool, String> },
     /// Gives the agent a key, in a terminal that asks for the passphrase.
     AddKey(PathBuf),
-    Listed { workspace: u64, listed: Listed },
+    Listed { workspace: u64, connection: u64, listed: Listed },
     Click(usize),
     /// Shows the folder around the one shown.
     Up,
@@ -87,10 +91,24 @@ impl Transfer {
     }
 }
 
+/// How the panel stands with its server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Link {
+    /// Signs in, or will once the panel opens.
+    #[default]
+    Connecting,
+    Up,
+    /// The server could not be reached or did not let the panel in.
+    Failed,
+    /// The user disconnected, and nothing connects again unasked.
+    Down,
+}
+
 #[derive(Default)]
 pub struct RemotePanel {
     /// Each bookmark's panel opens by itself, as it signs in to a server.
     pub open: bool,
+    pub link: Link,
     pub tree: RemoteTree,
     pub viewer: Viewer,
     /// The path being typed.
@@ -107,6 +125,8 @@ pub struct RemotePanel {
     pub outcome: Option<Outcome>,
     /// Identifies the newest folder asked for.
     request: u64,
+    /// Counts the connections, so nothing an earlier one was asked for shows.
+    connection: u64,
     next_transfer: u64,
     /// Where the last download went.
     downloads: Option<PathBuf>,
@@ -126,6 +146,8 @@ impl Drop for RemotePanel {
         for transfer in &self.transfers {
             transfer.progress.cancel.store(true, Ordering::Release);
         }
+        self.browsing.end(false);
+        self.copying.end(true);
     }
 }
 
@@ -240,13 +262,21 @@ impl App {
                 if remote.request != request {
                     return Task::none();
                 }
+                let connecting = remote.link != Link::Up;
                 match result {
                     Ok((root, listing)) => {
                         remote.path = None;
+                        remote.link = Link::Up;
                         remote.tree.show(root.clone());
                         remote.tree.listed(root, Ok(listing));
+                        if let Some((index, _)) = self.remote_of(workspace).filter(|_| connecting) {
+                            self.show_as_before(index);
+                        }
                     }
                     Err(problem) => {
+                        if connecting {
+                            remote.link = Link::Failed;
+                        }
                         remote.problem = Some(problem.words);
                         remote.offer = problem.offer;
                     }
@@ -262,8 +292,8 @@ impl App {
                     Err(error) => remote.problem = Some(error),
                 }
             }
-            RemoteMessage::Listed { workspace, listed } => {
-                if let Some((_, remote)) = self.remote_of(workspace) {
+            RemoteMessage::Listed { workspace, connection, listed } => {
+                if let Some((_, remote)) = self.remote_of(workspace).filter(|(_, remote)| remote.connection == connection) {
                     for (folder, result) in listed {
                         remote.tree.listed(folder, result);
                     }
@@ -298,6 +328,11 @@ impl App {
         let Some(remote) = self.workspaces[index].remote.as_mut() else { return Task::none() };
         match message {
             RemoteMessage::Refresh => self.read_again(index),
+            RemoteMessage::Disconnect => remote.disconnect(),
+            RemoteMessage::Reconnect => {
+                remote.disconnect();
+                self.connect(index);
+            }
             RemoteMessage::TurnOnAgent => {
                 if !std::mem::replace(&mut remote.turning_on, true) {
                     return task(ssh_agent::turn_on, move |result| Message::Remote(RemoteMessage::AgentTurnedOn { workspace, result }));
@@ -370,11 +405,36 @@ impl App {
         Task::none()
     }
 
-    /// Reads the folders on screen again, or opens the first one: the user's home.
+    /// Signs in and opens the folder shown last, or the first one: the user's home.
+    fn connect(&mut self, index: usize) {
+        let Some(remote) = &mut self.workspaces[index].remote else { return };
+        remote.link = Link::Connecting;
+        let folder = remote.tree.root().cloned().unwrap_or_else(|| RemotePath::new("."));
+        self.open_folder(index, folder);
+    }
+
+    /// Fills what a new connection shows besides its folder: the open folders in it, and the
+    /// chosen file.
+    fn show_as_before(&mut self, index: usize) {
+        let Some(remote) = &self.workspaces[index].remote else { return };
+        let inside: Vec<_> = remote.tree.open_folders().into_iter().skip(1).collect();
+        let file = remote.tree.chosen().and_then(|(path, size)| Some((path.clone(), size?)));
+        if !inside.is_empty() {
+            self.read_folders(index, inside);
+        }
+        if let Some((path, size)) = file {
+            self.show_file(index, path, Some(size));
+        }
+    }
+
+    /// Reads the folders on screen again, or connects where that is still to be done. What the
+    /// user disconnected stays so.
     pub(super) fn read_again(&mut self, index: usize) {
         let Some(remote) = &mut self.workspaces[index].remote else { return };
-        if remote.tree.root().is_none() {
-            return self.open_folder(index, RemotePath::new("."));
+        match remote.link {
+            Link::Down => return,
+            Link::Connecting | Link::Failed => return self.connect(index),
+            Link::Up => {}
         }
         remote.problem = None;
         let folders = remote.tree.open_folders();
@@ -389,12 +449,17 @@ impl App {
         remote.request += 1;
         remote.problem = None;
         remote.offer = None;
-        let (request, channel) = (remote.request, remote.browsing.clone());
+        let (request, channel, connecting) = (remote.request, remote.browsing.clone(), remote.link != Link::Up);
         let read = move || {
-            let result = channel.with(&opener, &Arc::default(), |session| {
-                let root = session.resolve(&path)?;
+            let open = |session: &mut Session, path: &RemotePath| {
+                let root = session.resolve(path)?;
                 let listing = session.list(&root)?;
                 Ok((root, listing))
+            };
+            let result = channel.with(&opener, &Arc::default(), |session| match open(session, &path) {
+                // The folder shown before may be gone by now.
+                Err(Error::Refused { .. }) if connecting => open(session, &RemotePath::new(".")),
+                result => result,
             });
             result.map_err(|error| match error {
                 Error::Refused { .. } => Problem { words: format!("{path}: {error}"), offer: None },
@@ -415,7 +480,7 @@ impl App {
         let workspace = self.workspaces[index].record.id;
         let Some(opener) = self.workspaces[index].opener() else { return };
         let Some(remote) = &self.workspaces[index].remote else { return };
-        let channel = remote.browsing.clone();
+        let (channel, connection) = (remote.browsing.clone(), remote.connection);
         let read = move || -> Listed {
             let mut lost = None;
             let list = |folder: RemotePath| {
@@ -433,7 +498,7 @@ impl App {
             };
             folders.into_iter().map(list).collect()
         };
-        self.defer(task(read, move |listed| Message::Remote(RemoteMessage::Listed { workspace, listed })));
+        self.defer(task(read, move |listed| Message::Remote(RemoteMessage::Listed { workspace, connection, listed })));
     }
 
     /// Fetches a file to look at it. A large one is left to a download.
@@ -470,6 +535,11 @@ impl App {
 
     pub(super) fn copy(&mut self, workspace: u64, request: Request) {
         let Some((index, remote)) = self.remote_of(workspace) else { return };
+        // The user may have disconnected while choosing the files.
+        if remote.link == Link::Down {
+            remote.outcome = Some(Outcome { words: format!("Not connected: {}", request.label()), failed: true });
+            return;
+        }
         remote.next_transfer += 1;
         remote.outcome = None;
         let id = remote.next_transfer;
@@ -542,10 +612,42 @@ impl RemotePanel {
         self.downloads.clone_from(&old.downloads);
         // Answers to what the old one asked must not be taken for answers of the new server.
         self.request = old.request + 1;
+        self.connection = old.connection + 1;
+        if old.link == Link::Down {
+            self.link = Link::Down;
+        }
         self.next_transfer = old.next_transfer;
         self.viewer.request = old.viewer.request;
         #[cfg(test)]
         self.server.clone_from(&old.server);
+    }
+
+    /// Closes the sessions with the server and ends what they do. The folder shown is kept for
+    /// the next connection.
+    fn disconnect(&mut self) {
+        self.link = Link::Down;
+        self.request += 1;
+        self.connection += 1;
+        self.reading.store(true, Ordering::Release);
+        for transfer in &self.transfers {
+            transfer.progress.cancel.store(true, Ordering::Release);
+        }
+        std::mem::take(&mut self.browsing).end(false);
+        // An upload takes its unfinished file away first.
+        std::mem::take(&mut self.copying).end(true);
+        if let Some(front) = self.transfers.front() {
+            let more = self.transfers.len() - 1;
+            let others = if more > 0 { format!(" (and {more} more)") } else { String::new() };
+            self.outcome = Some(Outcome { words: format!("Cancelled: {}{others}", front.request.label()), failed: false });
+            self.transfers.clear();
+        }
+        // Nothing of it may keep the keyboard while it is out of sight.
+        self.viewer.next();
+        self.viewer.content = None;
+        self.path = None;
+        self.upload_menu = false;
+        self.problem = None;
+        self.offer = None;
     }
 
     /// Takes the front transfer away.

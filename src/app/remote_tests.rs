@@ -6,8 +6,8 @@ use super::*;
 use crate::app::add_dialogs::{CONFIG_HOSTS, SAVE};
 use crate::app::item_menu::EDIT;
 use crate::app::ports_view::{LATER, OPEN, PortsMessage};
-use crate::app::remote::{Problem, RemoteMessage, RemotePanel, Stage};
-use crate::app::remote_view::{DOWNLOAD, PATH, REPLACE, SKIP, TURN_ON, UP};
+use crate::app::remote::{Link, Problem, RemoteMessage, RemotePanel, Stage};
+use crate::app::remote_view::{self, CONNECT, DISCONNECT, DISCONNECT_COPYING, DOWNLOAD, PATH, REPLACE, SKIP, TURN_ON, UP};
 use crate::app::top_bar::{FILES, PORTS, RECONNECT, REMOTE_FILES};
 use crate::ports::Direction;
 use crate::preview::load::Content;
@@ -198,6 +198,75 @@ fn a_bookmark_s_panel_opens_only_when_asked() {
     ui(&app).find("Try again").expect("the button");
     let _ = app.update(Message::ToggleFiles);
     assert!(!app.shows_panel(&app.workspaces[0]));
+}
+
+#[test]
+fn the_panel_disconnects_and_connects_to_the_same_folder() {
+    let root = server_folder("remote-disconnect");
+    let Some(mut app) = showing(&root) else { return };
+    run(&mut app, send(RemoteMessage::Click(0)));
+    run(&mut app, send(RemoteMessage::Click(2)));
+    run(&mut app, Message::ToggleSearch);
+    assert!(!app.keyboard_is_free());
+    apply_and_run(&mut app, |ui| {
+        ui.click(tool_id(DISCONNECT)).expect("the button");
+    });
+    assert_eq!(remote(&app).link, Link::Down);
+    assert!(app.keyboard_is_free(), "the search went with the file");
+    ui(&app).find("Disconnected.").expect("how it stands");
+    assert!(ui(&app).find(tool_id(DISCONNECT)).is_err() && ui(&app).find(tool_id(remote_view::RECONNECT)).is_err());
+    // Neither closing and opening the panel nor files chosen before connect by themselves.
+    run(&mut app, Message::ToggleFiles);
+    run(&mut app, Message::ToggleFiles);
+    run(&mut app, send(RemoteMessage::Refresh));
+    run(&mut app, send(RemoteMessage::DownloadTo { workspace: 1, from: on_server(&root).join(b"notes.txt"), picked: Ok(Some(root.join("www"))) }));
+    assert_eq!(remote(&app).link, Link::Down);
+    assert!(!root.join("www/notes.txt").exists());
+    ui(&app).find("Not connected: notes.txt").expect("why nothing was copied");
+
+    std::fs::write(root.join("www/new.css"), "").expect("file");
+    apply_and_run(&mut app, |ui| {
+        ui.click(CONNECT).expect("the button");
+    });
+    assert_eq!(remote(&app).link, Link::Up);
+    assert_eq!(rows(&app), ["www", "index.html", "new.css", "notes.txt"], "the same folders, read anew");
+    assert!(matches!(&remote(&app).viewer.content, Some(Content::Text(lines)) if lines.len() == 2), "the file shows again");
+    std::fs::remove_file(root.join("www/new.css")).expect("file");
+    apply_and_run(&mut app, |ui| {
+        ui.click(tool_id(remote_view::RECONNECT)).expect("the button");
+    });
+    assert_eq!((remote(&app).link, rows(&app).len()), (Link::Up, 3));
+}
+
+#[test]
+fn a_folder_that_is_gone_makes_way_for_the_home_folder() {
+    let root = server_folder("remote-gone");
+    let Some(mut app) = showing(&root) else { return };
+    run(&mut app, send(RemoteMessage::Disconnect));
+    std::fs::remove_dir_all(&root).expect("remove");
+    run(&mut app, send(RemoteMessage::Reconnect));
+    assert_eq!(remote(&app).link, Link::Up);
+    assert!(remote(&app).tree.root().is_some_and(|shown| *shown != on_server(&root)));
+}
+
+#[test]
+fn disconnecting_ends_the_copying_and_ignores_late_answers() {
+    let mut app = app("cat");
+    as_bookmark(&mut app, None);
+    let _ = app.update(Message::ToggleFiles);
+    ui(&app).find(tool_id(DISCONNECT)).expect("also a sign-in can be ended");
+    // Its background work is not run, so both stay under way.
+    for name in ["/one", "/two"] {
+        let _ = app.update(send(RemoteMessage::DownloadTo { workspace: 1, from: RemotePath::new(name), picked: Ok(Some(std::env::temp_dir())) }));
+    }
+    apply(&mut app, |ui| {
+        ui.click(tool_id(DISCONNECT_COPYING)).expect("the button says what it ends");
+    });
+    assert!(!app.copying() && remote(&app).transfers.is_empty());
+    ui(&app).find("Cancelled: one (and 1 more)").expect("what was ended");
+    let late = Err(Problem { words: "late".to_owned(), offer: None });
+    let _ = app.update(send(RemoteMessage::Opened { workspace: 1, request: 1, result: late }));
+    assert_eq!((remote(&app).link, &remote(&app).problem), (Link::Down, &None));
 }
 
 /// A bookmark whose panel was not let in for want of the key at `key`.

@@ -11,7 +11,7 @@ use super::icons::{Icon, SMALL, icon, icon_button, row_button, tool, tool_id};
 use super::list_view::ListView;
 use super::modal::side;
 use super::popover::popover;
-use super::remote::{RemoteMessage, RemotePanel, Stage, Transfer, path_input_id, size_words};
+use super::remote::{Link, RemoteMessage, RemotePanel, Stage, Transfer, path_input_id, size_words};
 use super::style::{self, ACCENT, ERROR, FAINT, LINE, MUTED, SMALL_TEXT_SIZE, SURFACE, TEXT_SIZE};
 use super::Message;
 use super::forms::key_label;
@@ -27,6 +27,11 @@ pub const FOLDER: &str = "Folder…";
 pub const REPLACE: &str = "Replace";
 pub const SKIP: &str = "Skip";
 pub const TURN_ON: &str = "Turn on ssh-agent";
+pub const CONNECT: &str = "Connect";
+pub const RECONNECT: &str = "Reconnect";
+pub const DISCONNECT: &str = "Disconnect";
+/// The same while files are copied, which it ends.
+pub const DISCONNECT_COPYING: &str = "Disconnect and stop copying";
 pub const PATH: &str = "remote:path";
 const BAR: f32 = 3.0;
 
@@ -178,7 +183,13 @@ fn agent(offer: &Offer, turning_on: bool) -> Element<'_, Message> {
 
 /// The folders and the open file, or why there are none.
 fn files<'a>(remote: &'a RemotePanel, font: Font, scale: f32, free: bool, held: &Held) -> Element<'a, Message> {
-    if remote.tree.root().is_none() {
+    if remote.link == Link::Down {
+        let words = text("Disconnected.").size(TEXT_SIZE).color(MUTED);
+        let quiet = small("Terminals stay connected.", FAINT);
+        let connect = side(CONNECT, send(RemoteMessage::Reconnect));
+        return iced::widget::center(column![words, connect, quiet].spacing(12).align_x(Alignment::Center)).padding(16).into();
+    }
+    if remote.link != Link::Up {
         let Some(problem) = &remote.problem else { return notice("Connecting…") };
         let words = text(problem.as_str()).size(TEXT_SIZE).color(MUTED).align_x(text::Alignment::Center);
         let again = side("Try again", send(RemoteMessage::Refresh));
@@ -198,12 +209,16 @@ fn files<'a>(remote: &'a RemotePanel, font: Font, scale: f32, free: bool, held: 
 
 pub fn remote_panel<'a>(remote: &'a RemotePanel, font: Font, scale: f32, free: bool, held: &Held) -> Element<'a, Message> {
     let title = container(small("Files on the server", MUTED).wrapping(text::Wrapping::None)).clip(true).width(Length::Fill).padding([0, 8]);
-    let header = row![
-        title,
-        tool(Icon::Refresh, "Refresh", send(RemoteMessage::Refresh), false),
-        tool(Icon::Close, "Close  Ctrl+Shift+E", Message::ToggleFiles, false),
-    ]
-    .align_y(Alignment::Center);
+    let mut header = row![title];
+    if remote.link == Link::Up {
+        header = header.push(tool(Icon::Refresh, "Refresh", send(RemoteMessage::Refresh), false)).push(tool(Icon::Plug, RECONNECT, send(RemoteMessage::Reconnect), false));
+    }
+    // It also ends a sign-in that takes long.
+    if remote.link == Link::Up || remote.link == Link::Connecting {
+        let hint = if remote.transfers.is_empty() { DISCONNECT } else { DISCONNECT_COPYING };
+        header = header.push(tool(Icon::Unplug, hint, send(RemoteMessage::Disconnect), false));
+    }
+    let header = header.push(tool(Icon::Close, "Close  Ctrl+Shift+E", Message::ToggleFiles, false)).align_y(Alignment::Center);
     let body = container(files(remote, font, scale, free, held)).height(Length::Fill);
     column![container(header).padding([6, 6]), body].push(transfers(remote)).into()
 }

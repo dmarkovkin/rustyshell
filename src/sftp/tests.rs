@@ -21,7 +21,7 @@ pub fn server() -> Option<PathBuf> {
 
 fn session() -> Option<Session> {
     let command = crate::background::command(server()?);
-    Some(Session::start(command).expect("session"))
+    Some(Session::start(command, Arc::default()).expect("session"))
 }
 
 /// A path here as the server on this computer names it.
@@ -251,12 +251,58 @@ fn a_channel_opens_once_and_again_after_its_server_died() {
 }
 
 #[test]
+fn an_ended_channel_opens_nothing_again() {
+    let Some(server) = server() else { return };
+    let opener: Opener = Arc::new(move || Opening { command: crate::background::command(&server), shared: false });
+    let home = |session: &mut Session| session.resolve(&RemotePath::new("."));
+    let cancel = Arc::new(AtomicBool::new(false));
+    // One at rest.
+    let channel = Arc::new(Channel::default());
+    channel.with(&opener, &cancel, home).expect("session");
+    channel.end(false);
+    assert_eq!(channel.with(&opener, &cancel, home), Err(Error::Cancelled));
+    // One at work, which finds its server gone.
+    let channel = Arc::new(Channel::default());
+    let ender = channel.clone();
+    let result = channel.with(&opener, &cancel, |session| {
+        ender.end(false);
+        let started = Instant::now();
+        while session.resolve(&RemotePath::new(".")).is_ok() {
+            assert!(started.elapsed() < Duration::from_secs(10), "it goes on");
+        }
+        home(session)
+    });
+    assert!(result.is_err());
+    assert_eq!(channel.with(&opener, &cancel, home), Err(Error::Cancelled));
+}
+
+/// As with a server that takes the connection and then says nothing.
+#[cfg(unix)]
+#[test]
+fn a_sign_in_that_takes_long_can_be_ended() {
+    let opener: Opener = Arc::new(|| {
+        let mut command = crate::background::command("sleep");
+        command.arg("30");
+        Opening { command, shared: false }
+    });
+    let channel = Arc::new(Channel::default());
+    let ender = channel.clone();
+    let started = Instant::now();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        ender.end(false);
+    });
+    assert_eq!(channel.with(&opener, &Arc::default(), |session| session.resolve(&RemotePath::new("."))), Err(Error::Cancelled));
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
 fn a_program_that_cannot_start_or_ends_at_once_is_told() {
-    let missing = Session::start(crate::background::command("no-such-program-here")).err().expect("missing");
+    let missing = Session::start(crate::background::command("no-such-program-here"), Arc::default()).err().expect("missing");
     assert!(missing.to_string().contains("Cannot run no-such-program-here"));
     let mut command = crate::background::command(crate::git::script_shell());
     command.args(["-c", "echo 'me@host: Permission denied (publickey).' >&2; exit 255"]);
-    let refused = Session::start(command).err().expect("refused");
+    let refused = Session::start(command, Arc::default()).err().expect("refused");
     assert!(refused.to_string().contains("did not let the file panel in"), "{refused}");
 }
 
@@ -264,7 +310,7 @@ fn a_program_that_cannot_start_or_ends_at_once_is_told() {
 fn scripted(answers: Vec<Vec<u8>>) -> Result<Session, Error> {
     let mut bytes = Builder::new(wire::VERSION).number(3).finish();
     bytes.extend(answers.concat());
-    Session::over(Cursor::new(bytes), std::io::sink(), None, Duration::from_millis(200))
+    Session::over(Cursor::new(bytes), std::io::sink(), None, Duration::from_millis(200), Arc::default())
 }
 
 fn names(id: u32, names: &[&[u8]]) -> Vec<u8> {
@@ -288,7 +334,7 @@ fn names_that_lead_elsewhere_are_not_listed() {
 #[test]
 fn answers_that_make_no_sense_end_the_session() {
     // Text a shell printed before the server started.
-    let hello = Session::over(Cursor::new(b"Welcome to the server!\n".to_vec()), std::io::sink(), None, Duration::from_secs(1));
+    let hello = Session::over(Cursor::new(b"Welcome to the server!\n".to_vec()), std::io::sink(), None, Duration::from_secs(1), Arc::default());
     assert_eq!(hello.err(), Some(garbled()));
     for answer in [Builder::new(wire::NAME).number(1).number(u32::MAX).finish(), Builder::new(250).number(1).finish(), vec![0, 0, 0, 0, 9], vec![0xff; 40]] {
         let error = scripted(vec![answer]).expect("session").resolve(&RemotePath::new(".")).expect_err("nonsense");
@@ -326,6 +372,6 @@ fn a_silent_server_is_not_waited_for_without_end() {
         }
     }
     let hello = Silent(Cursor::new(Builder::new(wire::VERSION).number(3).finish()));
-    let mut session = Session::over(hello, std::io::sink(), None, Duration::from_millis(200)).expect("session");
+    let mut session = Session::over(hello, std::io::sink(), None, Duration::from_millis(200), Arc::default()).expect("session");
     assert_eq!(session.resolve(&RemotePath::new(".")), Err(Error::Lost("The server does not answer.".to_owned())));
 }

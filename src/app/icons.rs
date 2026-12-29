@@ -62,6 +62,10 @@ pub enum Icon {
     Link,
     /// Forwarded ports.
     Ports,
+    /// Connects to a server.
+    Plug,
+    /// Ends the connection.
+    Unplug,
     /// Keeps the computer awake.
     Cup,
     /// Opens a file in another program.
@@ -277,6 +281,15 @@ fn shape(icon: Icon) -> Path {
             b.line_to(Point::new(9.7, 11.1));
             line(b, &[(10.9, 4.9), (9.7, 4.9)]);
             line(b, &[(5.8, 8.0), (10.2, 8.0)]);
+        }
+        Icon::Plug | Icon::Unplug => {
+            line(b, &[(5.8, 1.8), (5.8, 4.6)]);
+            line(b, &[(10.2, 1.8), (10.2, 4.6)]);
+            round(b, &[(3.6, 4.8), (12.4, 4.8), (12.4, 8.8), (9.9, 11.3), (6.1, 11.3), (3.6, 8.8)], true);
+            line(b, &[(8.0, 11.3), (8.0, 14.4)]);
+            if icon == Icon::Unplug {
+                line(b, &[(1.8, 2.4), (14.2, 14.0)]);
+            }
         }
         Icon::Ports => {
             line(b, &[(2.6, 5.4), (13.4, 5.4)]);

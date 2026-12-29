@@ -125,6 +125,8 @@ If the connection fails or breaks, the terminal stays open with what it showed. 
 
 The panel can't ask for a password. On Linux it uses the connection of a terminal that is already signed in, so connect there first. On Windows, or without a connected terminal, it signs in by itself, which needs a key without a passphrase or one held by `ssh-agent`.
 
+The plug icons at the top of the panel are **Reconnect** and **Disconnect**. Disconnecting also stops the copying of files. The panel then stays disconnected until you click **Connect**, and opens the same folder again. Terminals stay connected.
+
 If your key has a passphrase on Windows, the panel offers to give it to `ssh-agent`, which is part of Windows. The first time, click **Turn on ssh-agent** and allow it as an administrator. Then click **Add** and type the passphrase in the terminal that opens. The files show right after that. Windows keeps the key for your account, also after a restart. To remove it, run `ssh-add -d` with the path of the key.
 
 **Ports.** The two arrows in the top bar open the list of forwarded ports, which is saved with the bookmark:

@@ -261,10 +261,10 @@ struct Handle(Vec<u8>);
 
 impl Session {
     /// Greets the server that reads `writer` and writes to `reader`.
-    fn over(reader: impl Read + Send + 'static, writer: impl Write + Send + 'static, process: Option<Process>, silence: Duration) -> Result<Self, Error> {
+    fn over(reader: impl Read + Send + 'static, writer: impl Write + Send + 'static, process: Option<Process>, silence: Duration, cancel: Arc<AtomicBool>) -> Result<Self, Error> {
         let (sender, packets) = sync_channel(QUEUE);
         std::thread::Builder::new().name("sftp".to_owned()).spawn(move || read_packets(reader, &sender))?;
-        let mut session = Self { writer: Box::new(writer), packets, next: 0, cancel: Arc::default(), silence, process };
+        let mut session = Self { writer: Box::new(writer), packets, next: 0, cancel, silence, process };
         session.send(Builder::new(wire::INIT).number(wire::PROTOCOL))?;
         let hello = session.receive()?;
         let version = Reader(&hello.body).number();
@@ -274,10 +274,11 @@ impl Session {
         Ok(session)
     }
 
-    /// Runs the program that carries the conversation, which is `ssh`.
-    pub fn start(command: std::process::Command) -> Result<Self, Error> {
+    /// Runs the program that carries the conversation, which is `ssh`. `cancel` ends the wait for
+    /// the server.
+    pub fn start(command: std::process::Command, cancel: Arc<AtomicBool>) -> Result<Self, Error> {
         let (process, reader, writer) = Process::start(command)?;
-        Self::over(reader, writer, Some(process), SILENCE)
+        Self::over(reader, writer, Some(process), SILENCE, cancel)
     }
 
     pub fn cancelled_by(&mut self, cancel: Arc<AtomicBool>) {
