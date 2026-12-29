@@ -227,9 +227,9 @@ fn typing_clears_the_selection() {
 fn finds_a_plain_url_under_the_pointer() {
     let (terminal, _events) = shell("printf 'see https://example.com/a. now\\n'; sleep 5");
     wait_for(&terminal, "now");
-    let link = terminal.with_term(|term| link_at(term, point(0, 10)));
-    assert_eq!(link.map(|link| link.uri).as_deref(), Some("https://example.com/a"));
-    assert!(terminal.with_term(|term| link_at(term, point(0, 1))).is_none());
+    let link = terminal.with_term(|term| link_at(term, point(0, 10), true));
+    assert_eq!(link.map(|link| link.target.to_string()).as_deref(), Some("https://example.com/a"));
+    assert!(terminal.with_term(|term| link_at(term, point(0, 1), true)).is_none());
 }
 
 #[test]
@@ -238,8 +238,8 @@ fn finds_a_url_wrapped_across_rows() {
     let (terminal, _events) = shell(&format!("printf '{url}\\n'; sleep 5"));
     wait_for(&terminal, "xxxxx");
     std::thread::sleep(Duration::from_millis(100));
-    let link = terminal.with_term(|term| link_at(term, point(1, 5))).expect("wrapped link");
-    assert_eq!(link.uri, url);
+    let link = terminal.with_term(|term| link_at(term, point(1, 5), true)).expect("wrapped link");
+    assert_eq!(link.target.to_string(), url);
     assert_eq!(link.segments.len(), 2);
 }
 
@@ -248,8 +248,8 @@ fn osc8_links_report_their_target() {
     let script = "printf '\\033]8;;https://example.com/x\\033\\\\label\\033]8;;\\033\\\\ tail\\n'; sleep 5";
     let (terminal, _events) = shell(script);
     wait_for(&terminal, "tail");
-    let link = terminal.with_term(|term| link_at(term, point(0, 2))).expect("osc8 link");
-    assert_eq!(link.uri, "https://example.com/x");
+    let link = terminal.with_term(|term| link_at(term, point(0, 2), true)).expect("osc8 link");
+    assert_eq!(link.target.to_string(), "https://example.com/x");
     assert_eq!((link.segments[0].start, link.segments[0].end), (0, 5));
 }
 

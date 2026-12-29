@@ -170,6 +170,23 @@ impl fmt::Display for Variable {
     }
 }
 
+/// The name of this computer, as shells put it in titles.
+pub fn host_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        #[cfg(unix)]
+        {
+            let mut name = [0_u8; 256];
+            // SAFETY: the buffer is as long as the call is told, and stays alive during it.
+            let read = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
+            let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
+            if read == 0 { String::from_utf8_lossy(&name[..end]).into_owned() } else { String::new() }
+        }
+        #[cfg(not(unix))]
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    })
+}
+
 /// Reads a variable from the application's own environment.
 pub fn host_variable(name: &str) -> Option<String> {
     std::env::var(name).ok()

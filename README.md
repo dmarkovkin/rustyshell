@@ -63,7 +63,7 @@ Your workspaces and settings are saved between launches. Terminals keep running 
 - Drag to select text. Double-click selects a word, triple-click a line.
 - Hold Shift to select text in programs that handle the mouse themselves, such as `vim` or `mc`.
 - Ctrl+click a web link to open it in your browser. Hold Ctrl over a link to see its address.
-- Ctrl+click a file path, such as `src/main.rs:42`, to open that file in the file panel at that line.
+- Ctrl+click a file path, such as `src/main.rs:42`, to open that file in the file panel at that line. The path can start in the terminal's current folder or in the workspace, and the name alone is enough if only one file has it. Only files inside the workspace open. In an SSH terminal, paths don't open.
 - Drag the edges of the sidebar and the file panel to resize them. Double-click an edge to restore the default width.
 
 ## Workspaces and terminals

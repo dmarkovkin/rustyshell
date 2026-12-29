@@ -90,6 +90,8 @@ pub struct Search {
 /// The largest count shown in full; more reads as `100000+`.
 const COUNT_LIMIT: usize = crate::preview::search::MAX_MATCHES;
 
+const JUMP_TOKEN: u64 = 1 << 63;
+
 /// The open file of a panel, and the search in it.
 #[derive(Default)]
 pub struct Viewer {
@@ -99,6 +101,8 @@ pub struct Viewer {
     pub search: Option<Search>,
     /// A line to bring into view in the opened file, with the request that asked for it.
     pub jump: Option<(u64, usize)>,
+    /// That line, marked to be found among the others.
+    marked: Option<Match>,
 }
 
 impl Viewer {
@@ -107,7 +111,15 @@ impl Viewer {
         self.request += 1;
         self.search = None;
         self.jump = None;
+        self.marked = None;
         self.request
+    }
+
+    /// Brings a line of the file under way into view, counted from 0, and marks it.
+    pub fn jump_to(&mut self, line: usize) {
+        // Its own range of tokens, so a search step of the same number does not count as done.
+        self.jump = Some((self.request | JUMP_TOKEN, line));
+        self.marked = Some(Match { line, start: 0, length: u32::MAX as usize });
     }
 
     pub fn text_lines(&self) -> Option<&Arc<Vec<Line>>> {
@@ -181,7 +193,7 @@ fn marks(search: &Search) -> (Marks<'_>, Option<(u64, usize)>) {
 fn marks_or_jump(panel: &Viewer) -> (Marks<'_>, Option<(u64, usize)>) {
     match &panel.search {
         Some(search) => marks(search),
-        None => (Marks::default(), panel.jump),
+        None => (Marks { matches: panel.marked.as_slice(), current: None }, panel.jump),
     }
 }
 

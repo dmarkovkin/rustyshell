@@ -93,22 +93,26 @@ impl App {
         let terminal = match &workspace.tabs {
             Some(tabs) => {
                 let terminal = TerminalView::new(&tabs.active().terminal, self.font_size, self.font, self.scale, self.keyboard_is_free(), self.colors)
-                    .beside(held.clone());
+                    .beside(held.clone())
+                    .opening(workspace.record.ssh.is_none());
                 let view: Element<'_, Action> = terminal.into();
                 view.map(Message::View)
             }
             None if remote.is_some() => filled(self.placeholder()),
             None => return (filled(self.placeholder()), None),
         };
+        // The first of a row also without a panel, so that the terminal stays the same widget when
+        // one opens: it knows of the keys held down.
+        let terminal = container(terminal).width(Length::Fill);
         if !self.shows_panel(workspace) {
-            return (terminal, None);
+            return (row![terminal].into(), None);
         }
         let panel = match remote {
             Some(remote) => remote_panel(remote, self.font, self.scale, free, &held),
             None => file_panel(workspace, PanelState { programs: &self.folder_programs, font: self.font, scale: self.scale, free }, &held),
         };
         let panel = container(filled(panel)).width(self.files_width);
-        let content = row![container(terminal).width(Length::Fill), handle(Divider::Files), panel];
+        let content = row![terminal, handle(Divider::Files), panel];
         (content.into(), Some((PANE_INSET + self.files_width, GAP)))
     }
 

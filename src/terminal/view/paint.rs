@@ -118,7 +118,7 @@ impl State {
         }
 
         let label: String =
-            link.uri.chars().filter(|c| !c.is_control()).take(MAX_LINK_LABEL).collect();
+            link.target.to_string().chars().filter(|c| !c.is_control()).take(MAX_LINK_LABEL).collect();
         let width = (label.chars().count() as f32 + 1.0) * self.cell.width;
         let panel = Rectangle {
             x: bounds.x,

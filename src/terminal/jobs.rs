@@ -273,6 +273,12 @@ mod linux {
     }
 
     impl Prompt {
+        /// The folders the terminal is in: that of the program in front, and of the first one.
+        pub fn folders(&self) -> Vec<std::path::PathBuf> {
+            let front = std::fs::read_to_string(format!("/proc/{}/stat", self.root)).ok().and_then(|stat| parse_stat(&stat)).map(|process| process.front);
+            front.into_iter().filter(|pid| *pid > 0).chain([self.root]).filter_map(|pid| std::fs::read_link(format!("/proc/{pid}/cwd")).ok()).collect()
+        }
+
         /// Whether the terminal runs nothing but `shell`, the program its tabs start with. A
         /// shell that runs a command has a child; an agent or `ssh` in its place has another
         /// name; a shell started with `-c` reads no commands.

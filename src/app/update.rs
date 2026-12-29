@@ -270,6 +270,7 @@ impl App {
                 return self.command_message(CommandMessage::Open);
             }
             Message::View(Action::OpenPath(path)) => return self.open_printed_path(path),
+            Message::PathFound { workspace, line, found } => return self.show_printed(workspace, line, found),
             Message::View(action) => self.handle_action(action),
             Message::NewTab => {
                 self.close_forms();

@@ -65,6 +65,8 @@ struct State {
     reported_button: Option<u8>,
     reported_cell: Option<(usize, usize)>,
     link: Option<Link>,
+    /// Whether printed paths can be opened.
+    files: bool,
 }
 
 pub struct TerminalView<'a> {
@@ -78,11 +80,19 @@ pub struct TerminalView<'a> {
     palette: ColorScheme,
     /// A preview's selection, which the copy keys copy instead while it is held.
     preview: Held,
+    /// Whether printed paths can be opened.
+    files: bool,
 }
 
 impl<'a> TerminalView<'a> {
     pub fn new(terminal: &'a Terminal, font_size: f32, font: Font, scale: f32, keyboard: bool, palette: ColorScheme) -> Self {
-        Self { terminal, font_size, font, scale, keyboard, palette, preview: Held::default() }
+        Self { terminal, font_size, font, scale, keyboard, palette, preview: Held::default(), files: true }
+    }
+
+    /// Takes printed paths for links only if they name `files` of this computer.
+    pub fn opening(mut self, files: bool) -> Self {
+        self.files = files;
+        self
     }
 
     /// Leaves Ctrl+C and the copy keys to a preview while it holds a selection.
@@ -218,8 +228,14 @@ impl Widget<Action, Theme, Renderer> for TerminalView<'_> {
             shell.publish(Action::Resize(grid));
         }
         let origin = grid_origin(bounds);
+        state.files = self.files;
 
         match event {
+            // Also while the keyboard is elsewhere: a click on a link does not need it.
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+                state.refresh_link(self.terminal, origin, cursor.position_over(bounds), shell);
+            }
             Event::Keyboard(event) if self.keyboard => {
                 state.handle_key(self.terminal, event, self.preview.get(), clipboard, shell);
                 state.refresh_link(self.terminal, origin, cursor.position_over(bounds), shell);

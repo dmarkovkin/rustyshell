@@ -5,6 +5,7 @@ use alacritty_terminal::event::Event;
 use super::update::DEFAULT_FONT_SIZE;
 use super::tab_name::read_title;
 use super::{APP_NAME, App, Message};
+use crate::environment::host_name;
 use crate::opener::open_link;
 use crate::terminal::input::Shortcut;
 use crate::terminal::view::Action;
@@ -46,23 +47,6 @@ fn without_mark(title: &str) -> &str {
         }
         _ => title,
     }
-}
-
-/// The name of this computer, as shells put it in titles.
-fn host_name() -> &'static str {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        #[cfg(unix)]
-        {
-            let mut name = [0_u8; 256];
-            // SAFETY: the buffer is as long as the call is told, and stays alive during it.
-            let read = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) };
-            let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
-            if read == 0 { String::from_utf8_lossy(&name[..end]).into_owned() } else { String::new() }
-        }
-        #[cfg(not(unix))]
-        std::env::var("COMPUTERNAME").unwrap_or_default()
-    })
 }
 
 /// A shell's title without the user, who is known: `me@host:~/project` becomes `~/project`. The

@@ -340,6 +340,15 @@ impl Terminal {
         self.prompt.waits(shell)
     }
 
+    /// The folders the terminal is in, the likeliest first. Only Linux tells: on Windows PowerShell
+    /// does not let the system know where it went.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        #[cfg(target_os = "linux")]
+        return self.prompt.folders();
+        #[cfg(not(target_os = "linux"))]
+        Vec::new()
+    }
+
     pub fn id(&self) -> TerminalId {
         self.id
     }

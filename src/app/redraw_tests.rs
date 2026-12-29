@@ -185,3 +185,127 @@ fn the_first_page_of_the_settings_needs_no_scrolling() {
     let (room, page) = found.0.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).expect("the page");
     assert!(page <= room, "{page} in {room}");
 }
+
+impl Window {
+    /// Hands events to the application one by one, as the window does: the widgets keep what they
+    /// know from one to the next.
+    fn send(&mut self, app: &mut App, events: &[Event]) {
+        for event in events {
+            if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
+                self.cursor = *position;
+            }
+            let mut ui = UserInterface::build(app.view(), SIZE, std::mem::take(&mut self.cache), &mut self.renderer);
+            let mut messages = Vec::new();
+            let _ = ui.update(std::slice::from_ref(event), mouse::Cursor::Available(self.cursor), &mut self.renderer, &mut clipboard::Null, &mut messages);
+            self.cache = ui.into_cache();
+            for message in messages {
+                run(app, message);
+            }
+        }
+    }
+}
+
+const CLICK: [Event; 2] = [Event::Mouse(mouse::Event::ButtonPressed(Button::Left)), Event::Mouse(mouse::Event::ButtonReleased(Button::Left))];
+
+fn hold(keys: Modifiers) -> Event {
+    Event::Keyboard(keyboard::Event::ModifiersChanged(keys))
+}
+
+/// An application whose workspace has files, and whose terminal ran `script` in it, in a window.
+fn app_in_project(label: &str, script: &str, expected: &str) -> (App, Window) {
+    let root = crate::test_folder::test_folder(label);
+    std::fs::create_dir_all(root.join("src/deep")).expect("folder");
+    for name in ["src/main.rs", "src/deep/only.rs"] {
+        std::fs::write(root.join(name), "line\n".repeat(100)).expect("file");
+    }
+    let mut app = app(&format!("read -r go; cd '{}'; {script}; cat", root.display().to_string().replace('\\', "/")));
+    app.workspaces[0].record.directory = root;
+    // The window gives the terminal its size before anything is printed.
+    let mut window = Window::new(1.0);
+    window.send(&mut app, &[hold(Modifiers::default())]);
+    app.active_tabs().expect("tabs").active().terminal.input(b"\r".to_vec());
+    wait_for(&app, expected);
+    (app, window)
+}
+
+/// Waits until the screen holds still: Windows' console draws it anew some time after the
+/// terminal got another size.
+fn wait_for_rest(app: &App) {
+    let started = Instant::now();
+    let mut last = (screen(app), Instant::now());
+    while last.1.elapsed() < Duration::from_millis(300) {
+        assert!(started.elapsed() < Duration::from_secs(10), "the screen keeps changing");
+        std::thread::sleep(Duration::from_millis(10));
+        let now = screen(app);
+        if now != last.0 {
+            last = (now, Instant::now());
+        }
+    }
+}
+
+/// Where `needle` starts on the screen.
+fn place_of(app: &App, needle: &str) -> Point {
+    wait_for_rest(app);
+    let row = row_of(app, needle);
+    let line: String = app.active_tabs().expect("tabs").active().terminal.with_term(|term| {
+        let grid = term.grid();
+        (0..grid.columns()).map(|column| grid[Line(row as i32)][Column(column)].c).collect()
+    });
+    cell_center(line.find(needle).expect("the text"), row)
+}
+
+/// The file the panel shows, and the line it jumped to.
+fn shown_file(app: &App) -> Option<(String, Option<usize>)> {
+    let panel = app.workspaces[0].files.as_ref()?;
+    let name = panel.tree.selected()?.file_name()?.to_string_lossy().into_owned();
+    panel.viewer.content.as_ref()?;
+    Some((name, panel.viewer.jump.map(|(_, line)| line + 1)))
+}
+
+#[test]
+fn printed_paths_open_one_after_another_while_ctrl_is_held() {
+    let (mut app, mut window) = app_in_project("paths-window", "printf 'src/main.rs:42\\nonly.rs:7-9 end\\n'", "end");
+    window.cursor = place_of(&app, "main.rs");
+    let before = window.show(&app).whole;
+    window.send(&mut app, &[hold(Modifiers::CTRL)]);
+    let frame = window.show(&app);
+    assert_eq!(frame.cursor, mouse::Interaction::Pointer);
+    assert!(differences(&before, &frame.whole) > 0, "it is underlined");
+    window.send(&mut app, &CLICK);
+    assert_eq!(shown_file(&app), Some(("main.rs".to_owned(), Some(42))));
+    // The panel took room from the terminal, which must still know that Ctrl is down.
+    let at = place_of(&app, "only.rs");
+    window.send(&mut app, &[Event::Mouse(mouse::Event::CursorMoved { position: at })]);
+    window.send(&mut app, &CLICK);
+    assert_eq!(shown_file(&app), Some(("only.rs".to_owned(), Some(7))), "found by its name alone");
+    // Also while a field has the keyboard.
+    window.send(&mut app, &[hold(Modifiers::default())]);
+    run(&mut app, Message::ToggleSearch);
+    assert!(!app.keyboard_is_free());
+    let at = place_of(&app, "main.rs");
+    window.send(&mut app, &[Event::Mouse(mouse::Event::CursorMoved { position: at }), hold(Modifiers::CTRL)]);
+    window.send(&mut app, &CLICK);
+    assert_eq!(shown_file(&app), Some(("main.rs".to_owned(), Some(42))));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_printed_path_starts_where_the_terminal_is() {
+    // The workspace has another file of this name, so the name alone would not do.
+    let (mut app, mut window) = app_in_project("paths-cd", "cp src/main.rs src/deep; cd src/deep; printf 'main.rs:3 end\\n'", "end");
+    window.cursor = place_of(&app, "main.rs");
+    window.send(&mut app, &[hold(Modifiers::CTRL)]);
+    window.send(&mut app, &CLICK);
+    assert!(app.workspaces[0].files.as_ref().and_then(|panel| panel.tree.selected()).is_some_and(|path| path.ends_with("src/deep/main.rs")), "{:?}", app.notice);
+}
+
+#[test]
+fn a_path_printed_on_a_server_is_no_link() {
+    let (mut app, mut window) = app_in_project("paths-server", "printf 'src/main.rs:42 end\\n'", "end");
+    as_bookmark(&mut app, None);
+    window.cursor = place_of(&app, "main.rs");
+    window.send(&mut app, &[hold(Modifiers::CTRL)]);
+    assert_ne!(window.show(&app).cursor, mouse::Interaction::Pointer);
+    window.send(&mut app, &CLICK);
+    assert!(app.workspaces[0].files.is_none() && app.notice.is_none());
+}

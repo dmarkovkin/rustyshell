@@ -20,9 +20,6 @@ impl State {
         shell: &mut Shell<'_, Action>,
     ) {
         let keyboard::Event::KeyPressed { key, physical_key, modifiers, text, .. } = event else {
-            if let keyboard::Event::ModifiersChanged(modifiers) = event {
-                self.modifiers = *modifiers;
-            }
             return;
         };
         let press = KeyPress {

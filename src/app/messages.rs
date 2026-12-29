@@ -159,4 +159,6 @@ pub enum Message {
     OpenFolderIn(usize),
     LargeSearchDone { workspace: u64, step: u64, result: Result<Option<Vec<crate::preview::search::Match>>, String> },
     FileLoaded { workspace: u64, request: u64, content: Content },
+    /// The file of a workspace that a printed path names, after a look for it.
+    PathFound { workspace: u64, line: Option<usize>, found: Result<std::path::PathBuf, String> },
 }

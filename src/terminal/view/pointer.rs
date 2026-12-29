@@ -12,8 +12,7 @@ use iced::{Point, Rectangle};
 use super::{Action, State, grid_origin};
 use crate::terminal::Terminal;
 use crate::terminal::input::encode_paste;
-use crate::terminal::links::link_at;
-use crate::terminal::paths::path_at;
+use crate::terminal::links::{Target, link_at};
 use crate::terminal::mouse::{self as report, Kind, Report, encode, wants_motion};
 
 const WHEEL_LINES: f32 = 3.0;
@@ -127,13 +126,11 @@ impl State {
         let mode = terminal.mode();
         if button == Button::Left && self.modifiers.control() {
             let point = grid_point(terminal, cell);
-            if let Some(link) = terminal.with_term(|term| link_at(term, point)) {
-                shell.publish(Action::OpenLink(link.uri));
-                shell.capture_event();
-                return;
-            }
-            if let Some(path) = terminal.with_term(|term| path_at(term, point)) {
-                shell.publish(Action::OpenPath(path));
+            if let Some(link) = terminal.with_term(|term| link_at(term, point, self.files)) {
+                shell.publish(match link.target {
+                    Target::Address(uri) => Action::OpenLink(uri),
+                    Target::File(path) => Action::OpenPath(path),
+                });
                 shell.capture_event();
                 return;
             }
@@ -239,7 +236,7 @@ impl State {
     ) {
         let link = over.filter(|_| self.modifiers.control()).and_then(|position| {
             let point = grid_point(terminal, self.cell_at(terminal, origin, position));
-            terminal.with_term(|term| link_at(term, point))
+            terminal.with_term(|term| link_at(term, point, self.files))
         });
         if link != self.link {
             self.link = link;
