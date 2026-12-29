@@ -274,11 +274,13 @@ impl Session {
         Ok(session)
     }
 
-    /// Runs the program that carries the conversation, which is `ssh`. `cancel` ends the wait for
-    /// the server.
-    pub fn start(command: std::process::Command, cancel: Arc<AtomicBool>) -> Result<Self, Error> {
+    /// Runs the program that carries the conversation, which is `ssh`. The server has `patience`
+    /// to let it in, and `cancel` ends that wait.
+    pub fn start(command: std::process::Command, patience: Duration, cancel: Arc<AtomicBool>) -> Result<Self, Error> {
         let (process, reader, writer) = Process::start(command)?;
-        Self::over(reader, writer, Some(process), SILENCE, cancel)
+        let mut session = Self::over(reader, writer, Some(process), patience, cancel)?;
+        session.silence = SILENCE;
+        Ok(session)
     }
 
     pub fn cancelled_by(&mut self, cancel: Arc<AtomicBool>) {

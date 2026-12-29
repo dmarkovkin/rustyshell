@@ -1,6 +1,6 @@
 //! The system's `ssh-agent`, which holds keys with a passphrase for the file panel.
 //!
-//! The panel's `ssh` cannot ask for a passphrase. On Linux it goes over a terminal's connection,
+//! The panel's `ssh` cannot ask for a passphrase. On Linux it can go over a terminal's connection,
 //! which Windows does not have. There the key goes into the agent: `ssh-add` asks for the
 //! passphrase in a terminal, so this program never sees it.
 

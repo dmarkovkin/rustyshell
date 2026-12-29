@@ -14,7 +14,7 @@ use super::{App, Message, Workspace};
 use crate::background::task;
 use crate::folder_dialog::{downloads, pick_files, pick_folder};
 use crate::preview::load::{Content, REMOTE_LIMIT, show};
-use crate::sftp::channel::{Channel, Opener};
+use crate::sftp::channel::{Channel, Opener, Ways};
 use crate::sftp::process::needs_key;
 use crate::sftp::transfer::{self, Outcome, Plan, Progress, Request};
 use crate::sftp::tree::{Click, RemoteTree};
@@ -133,6 +133,8 @@ pub struct RemotePanel {
     /// Looking at files goes on while others are copied.
     browsing: Arc<Channel>,
     copying: Arc<Channel>,
+    /// The server lets the panel in only over a terminal's connection.
+    refused: Arc<AtomicBool>,
     /// Ends the reading of a file nobody looks at any more.
     reading: Arc<AtomicBool>,
     /// The program that takes the place of `ssh` in tests.
@@ -198,13 +200,14 @@ impl Workspace {
         }
     }
 
-    /// What opens a session with its server: over the connection of one of its terminals if
-    /// there is one, the shown one first.
+    /// What opens a session with its server: a connection of its own, or else that of one of its
+    /// terminals, the shown one first.
     fn opener(&self) -> Option<Opener> {
         let bookmark = self.record.ssh.clone()?;
+        let refused = self.remote.as_ref()?.refused.clone();
         #[cfg(test)]
         if let Some(server) = self.remote.as_ref().and_then(|remote| remote.server.clone()) {
-            return Some(Arc::new(move || crate::sftp::channel::Opening { command: crate::background::command(&server), shared: false }));
+            return Some(Opener::new(move || Ways { own: crate::background::command(&server), shared: None }, refused));
         }
         let sockets: Vec<PathBuf> = self
             .tabs
@@ -213,7 +216,8 @@ impl Workspace {
             .filter(|tab| tab.failed.is_none())
             .filter_map(|tab| tab.socket.clone())
             .collect();
-        Some(Arc::new(move || bookmark.files(&sockets)))
+        let ways = move || -> Ways { bookmark.files(&sockets) };
+        Some(Opener::new(ways, refused))
     }
 }
 
@@ -409,6 +413,8 @@ impl App {
     fn connect(&mut self, index: usize) {
         let Some(remote) = &mut self.workspaces[index].remote else { return };
         remote.link = Link::Connecting;
+        // A key may let it in by now.
+        remote.refused = Arc::default();
         let folder = remote.tree.root().cloned().unwrap_or_else(|| RemotePath::new("."));
         self.open_folder(index, folder);
     }
@@ -464,7 +470,7 @@ impl App {
             result.map_err(|error| match error {
                 Error::Refused { .. } => Problem { words: format!("{path}: {error}"), offer: None },
                 error => {
-                    // Elsewhere the panel goes over the terminal's connection.
+                    // Elsewhere the panel can go over the terminal's connection.
                     let bookmark = bookmark.filter(|_| cfg!(windows) && needs_key(&error));
                     let offer = bookmark.zip(super::forms::home()).and_then(|(bookmark, home)| ssh_agent::offer(&bookmark, &home, |name| crate::background::command(name)));
                     // What to do about it stands in the offer.

@@ -123,7 +123,7 @@ If the connection fails or breaks, the terminal stays open with what it showed. 
 
 **Files.** Press Ctrl+Shift+E, or click the panel icon in the top bar, to see the server's files next to the terminal. Click a file to preview it, up to 8 MB. Click the path to type another one. The arrows above the preview download the selected file or folder and upload files or folders to the selected one. The line at the bottom shows the progress, and rustyshell asks before it replaces anything. Links inside a folder are skipped.
 
-The panel can't ask for a password. On Linux it uses the connection of a terminal that is already signed in, so connect there first. On Windows, or without a connected terminal, it signs in by itself, which needs a key without a passphrase or one held by `ssh-agent`.
+The panel can't ask for a password. It signs in with a connection of its own, so files don't slow down what you type in the terminal. That needs a key without a passphrase or one held by `ssh-agent`. On Linux, if the server doesn't let it in that way, it uses the connection of a terminal that is already signed in, so connect there first.
 
 The plug icons at the top of the panel are **Reconnect** and **Disconnect**. Disconnecting also stops the copying of files. The panel then stays disconnected until you click **Connect**, and opens the same folder again. Terminals stay connected.
 

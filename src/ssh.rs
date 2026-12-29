@@ -6,11 +6,12 @@
 //! the server, so it lies in the settings folder, which no sandbox sees.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
 use crate::ports::Forward;
-use crate::sftp::channel::Opening;
+use crate::sftp::channel::Ways;
 use crate::ssh_config::SshConfig;
 
 /// The longest path of a socket `ssh` can open: the system takes 104 bytes at least, and `ssh`
@@ -134,12 +135,19 @@ impl SshBookmark {
         ("ssh".to_owned(), arguments)
     }
 
-    /// The command that carries the server's files, over the first of `sockets` that is there or
-    /// over a connection of its own. It asks nothing: nobody would see the question.
-    pub fn files(&self, sockets: &[PathBuf]) -> Opening {
+    /// The commands that carry the server's files: with a connection of its own, and over the
+    /// first of `sockets` that is there. They ask nothing: nobody would see the question.
+    pub fn files(&self, sockets: &[PathBuf]) -> Ways {
+        let Some(socket) = sockets.iter().find(|socket| socket.exists()) else { return Ways { own: self.carrier(&[]), shared: None } };
+        // A key in a device waits for a touch, which nobody would know of.
+        let own = self.carrier(&["-o".to_owned(), "PubkeyAcceptedAlgorithms=-sk-*".to_owned()]);
+        Ways { own, shared: Some(self.carrier(&at_socket(socket))) }
+    }
+
+    fn carrier(&self, more: &[String]) -> Command {
         let mut command = crate::background::command("ssh");
-        let socket = sockets.iter().find(|socket| socket.exists());
-        command.args(self.login());
+        // Nor does a server on the way there, whose `ssh` is not told of the settings below.
+        command.env("SSH_ASKPASS_REQUIRE", "never").args(self.login());
         let settings = [
             "BatchMode=yes",
             "ConnectTimeout=15",
@@ -158,11 +166,8 @@ impl SshBookmark {
         for setting in settings {
             command.args(["-o", setting]);
         }
-        if let Some(socket) = socket {
-            command.args(at_socket(socket));
-        }
-        command.args(["-s", "--", &self.destination, "sftp"]);
-        Opening { command, shared: socket.is_some() }
+        command.args(more).args(["-s", "--", &self.destination, "sftp"]);
+        command
     }
 
     /// Has the `ssh` behind `socket` forward a port from now on, or no longer.
@@ -421,19 +426,22 @@ mod tests {
     }
 
     #[test]
-    fn the_file_panel_goes_over_a_connection_that_is_there() {
+    fn the_file_panel_can_go_over_a_connection_that_is_there() {
         let folder = crate::test_folder::test_folder("ssh-files");
         let bookmark = SshBookmark::parse("me@host:2222").expect("host");
         let sockets = [folder.join("gone"), folder.join("there")];
-        let arguments = |opening: &Opening| opening.command.get_args().map(|argument| argument.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        let own = bookmark.files(&sockets);
-        assert!(!own.shared && !arguments(&own).contains(&"-S".to_owned()));
+        let arguments = |command: &Command| command.get_args().map(|argument| argument.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let alone = bookmark.files(&sockets);
+        assert!(alone.shared.is_none() && !arguments(&alone.own).iter().any(|argument| argument == "-S" || argument.contains("-sk-")));
         std::fs::write(&sockets[1], "").expect("socket");
-        let shared = bookmark.files(&sockets);
-        let shown = arguments(&shared);
-        assert!(shared.shared && shown.windows(2).any(|pair| pair[0] == "-S" && pair[1] == sockets[1].display().to_string()));
-        assert!(shown.contains(&"BatchMode=yes".to_owned()));
-        assert_eq!(shown[shown.len() - 4..], ["-s", "--", "me@host", "sftp"]);
+        let beside = bookmark.files(&sockets);
+        assert!(!arguments(&beside.own).contains(&"-S".to_owned()));
+        let shared = arguments(&beside.shared.expect("the terminal's"));
+        assert!(shared.windows(2).any(|pair| pair[0] == "-S" && pair[1] == sockets[1].display().to_string()));
+        for shown in [arguments(&beside.own), shared] {
+            assert!(shown.contains(&"BatchMode=yes".to_owned()));
+            assert_eq!(shown[shown.len() - 4..], ["-s", "--", "me@host", "sftp"]);
+        }
     }
 
     #[test]

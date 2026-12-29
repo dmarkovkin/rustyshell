@@ -1,31 +1,64 @@
 //! A session that opens when it is needed and closes when it was not for a while.
 
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::process::Killer;
-use super::{Error, RemotePath, Session};
+use super::{Error, RemotePath, SILENCE, Session};
 
 /// How long a session over a terminal's connection rests before it closes. `ssh` in the terminal
 /// waits for it: a longer rest would hold up the end of a terminal whose shell has exited.
 const REST_SHARED: Duration = Duration::from_secs(3);
 /// The same for a session with a connection of its own, which takes a sign-in to open again.
 const REST_OWN: Duration = Duration::from_secs(120);
+/// How long a connection of its own is waited for while a terminal's could be used instead.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// How often a resting session is looked at.
 const LOOK: Duration = Duration::from_millis(500);
 /// How long a cancelled session may take to tidy up before it is cut off.
 const TIDY: Duration = Duration::from_secs(5);
 
-/// What opens a session.
-pub struct Opening {
-    pub command: std::process::Command,
-    /// It goes over a terminal's connection.
-    pub shared: bool,
+/// The commands that can open a session.
+pub struct Ways {
+    /// Signs in by itself.
+    pub own: Command,
+    /// Goes over a terminal's connection, if there is one. What is typed there then waits behind
+    /// the files, and `ssh` no longer marks the connection as one that must not lag, so this is
+    /// for servers that do not let the other in.
+    pub shared: Option<Command>,
 }
 
-/// Makes the command that opens a session, as things are when it is needed.
-pub type Opener = Arc<dyn Fn() -> Opening + Send + Sync>;
+/// Opens a session, as things are when it is needed.
+#[derive(Clone)]
+pub struct Opener {
+    ways: Arc<dyn Fn() -> Ways + Send + Sync>,
+    /// The server did not let a connection of its own in, which is not tried each time.
+    refused: Arc<AtomicBool>,
+}
+
+impl Opener {
+    pub fn new(ways: impl Fn() -> Ways + Send + Sync + 'static, refused: Arc<AtomicBool>) -> Self {
+        Self { ways: Arc::new(ways), refused }
+    }
+
+    /// The session, and how long it may rest.
+    fn open(&self, cancel: &Arc<AtomicBool>) -> Result<(Session, Duration), Error> {
+        let Ways { own, shared } = (self.ways)();
+        let Some(shared) = shared else { return Ok((Session::start(own, SILENCE, cancel.clone())?, REST_OWN)) };
+        if !self.refused.load(Ordering::Acquire) {
+            match Session::start(own, PATIENCE, cancel.clone()) {
+                Ok(session) => return Ok((session, REST_OWN)),
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(_) => {}
+            }
+        }
+        let session = Session::start(shared, SILENCE, cancel.clone())?;
+        self.refused.store(true, Ordering::Release);
+        Ok((session, REST_SHARED))
+    }
+}
 
 struct Open {
     session: Session,
@@ -71,11 +104,10 @@ impl Channel {
             let current = match &mut *open {
                 Some(current) => current,
                 none => {
-                    let Opening { command, shared } = opener();
-                    let session = Session::start(command, self.ended.clone())?;
+                    let (session, rest) = opener.open(&self.ended)?;
                     *lock(&self.killer) = session.killer();
                     self.close_after_rest();
-                    none.insert(Open { session, used: Instant::now(), rest: if shared { REST_SHARED } else { REST_OWN } })
+                    none.insert(Open { session, used: Instant::now(), rest })
                 }
             };
             // From here on whoever ends the channel finds the program to end.

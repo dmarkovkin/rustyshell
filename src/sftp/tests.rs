@@ -3,7 +3,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use super::channel::{Channel, Opener, Opening};
+use super::channel::{Channel, Opener, Ways};
 use super::transfer::{Outcome, Plan, Progress, Request, plan, run};
 use super::*;
 use crate::test_folder::test_folder;
@@ -21,7 +21,7 @@ pub fn server() -> Option<PathBuf> {
 
 fn session() -> Option<Session> {
     let command = crate::background::command(server()?);
-    Some(Session::start(command, Arc::default()).expect("session"))
+    Some(Session::start(command, SILENCE, Arc::default()).expect("session"))
 }
 
 /// A path here as the server on this computer names it.
@@ -233,10 +233,11 @@ fn a_channel_opens_once_and_again_after_its_server_died() {
     let Some(server) = server() else { return };
     let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = opened.clone();
-    let opener: Opener = Arc::new(move || {
+    let ways = move || {
         counted.fetch_add(1, Ordering::Relaxed);
-        Opening { command: crate::background::command(&server), shared: false }
-    });
+        Ways { own: crate::background::command(&server), shared: None }
+    };
+    let opener = Opener::new(ways, Arc::default());
     let channel = Arc::new(Channel::default());
     let cancel = Arc::new(AtomicBool::new(false));
     let home = |session: &mut Session| session.resolve(&RemotePath::new("."));
@@ -253,7 +254,7 @@ fn a_channel_opens_once_and_again_after_its_server_died() {
 #[test]
 fn an_ended_channel_opens_nothing_again() {
     let Some(server) = server() else { return };
-    let opener: Opener = Arc::new(move || Opening { command: crate::background::command(&server), shared: false });
+    let opener = Opener::new(move || Ways { own: crate::background::command(&server), shared: None }, Arc::default());
     let home = |session: &mut Session| session.resolve(&RemotePath::new("."));
     let cancel = Arc::new(AtomicBool::new(false));
     // One at rest.
@@ -276,15 +277,33 @@ fn an_ended_channel_opens_nothing_again() {
     assert_eq!(channel.with(&opener, &cancel, home), Err(Error::Cancelled));
 }
 
+#[test]
+fn a_terminal_s_connection_is_used_only_when_no_other_is_let_in() {
+    let Some(server) = server() else { return };
+    let home = |session: &mut Session| session.resolve(&RemotePath::new("."));
+    let run = |own: PathBuf, refused: &Arc<AtomicBool>| {
+        let server = server.clone();
+        let ways = move || Ways { own: crate::background::command(&own), shared: Some(crate::background::command(&server)) };
+        Arc::new(Channel::default()).with(&Opener::new(ways, refused.clone()), &Arc::default(), home).expect("session");
+    };
+    let refused = Arc::new(AtomicBool::new(false));
+    run(server.clone(), &refused);
+    assert!(!refused.load(Ordering::Relaxed), "its own way in is open");
+    run("no-such-program-here".into(), &refused);
+    assert!(refused.load(Ordering::Relaxed), "the next one goes over the terminal at once");
+}
+
 /// As with a server that takes the connection and then says nothing.
 #[cfg(unix)]
 #[test]
 fn a_sign_in_that_takes_long_can_be_ended() {
-    let opener: Opener = Arc::new(|| {
-        let mut command = crate::background::command("sleep");
-        command.arg("30");
-        Opening { command, shared: false }
-    });
+    let ways = || {
+        let mut own = crate::background::command("sleep");
+        own.arg("30");
+        // Being stopped is no reason to try the other way.
+        Ways { own, shared: server().map(crate::background::command) }
+    };
+    let opener = Opener::new(ways, Arc::default());
     let channel = Arc::new(Channel::default());
     let ender = channel.clone();
     let started = Instant::now();
@@ -298,11 +317,11 @@ fn a_sign_in_that_takes_long_can_be_ended() {
 
 #[test]
 fn a_program_that_cannot_start_or_ends_at_once_is_told() {
-    let missing = Session::start(crate::background::command("no-such-program-here"), Arc::default()).err().expect("missing");
+    let missing = Session::start(crate::background::command("no-such-program-here"), SILENCE, Arc::default()).err().expect("missing");
     assert!(missing.to_string().contains("Cannot run no-such-program-here"));
     let mut command = crate::background::command(crate::git::script_shell());
     command.args(["-c", "echo 'me@host: Permission denied (publickey).' >&2; exit 255"]);
-    let refused = Session::start(command, Arc::default()).err().expect("refused");
+    let refused = Session::start(command, SILENCE, Arc::default()).err().expect("refused");
     assert!(refused.to_string().contains("did not let the file panel in"), "{refused}");
 }
 
